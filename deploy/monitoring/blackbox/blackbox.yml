@@ -1,0 +1,23 @@
+# Blackbox exporter modules for app/edge probing (read-only checks).
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [200]
+      follow_redirects: false
+      fail_if_body_not_matches_regexp: ['"status":"ok"']
+
+  http_2xx_follow200:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      valid_status_codes: [200]
+      follow_redirects: false
+      fail_if_body_not_matches_regexp: ['"[Ss]tatus"\s*:\s*"(ok|OK|Healthy)"']

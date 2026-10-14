@@ -1,0 +1,11 @@
+# Default reviewers for this repository.
+# See docs/operations.md#ownership for the operating agreement.
+
+*                                    @Agrovesto/platform-owners
+
+# High-risk surfaces require the owning team's approval.
+/deploy/                             @Agrovesto/platform-owners @Agrovesto/sre
+/.github/workflows/                  @Agrovesto/platform-owners @Agrovesto/sre
+/Dockerfile                          @Agrovesto/platform-owners @Agrovesto/sre
+/docs/operations.md                  @Agrovesto/platform-owners @Agrovesto/sre
+/tools/                              @Agrovesto/platform-owners

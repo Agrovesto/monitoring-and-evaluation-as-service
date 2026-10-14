@@ -1,0 +1,67 @@
+# Datasources — Grafana 12.4; full traces→logs←metrics linkage.
+apiVersion: 1
+
+datasources:
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: true
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        filterByTraceID: true
+        filterBySpanID: true
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+        customQuery: true
+        query: '{service="monitoring-evaluation-api"} |~ "{{ .__span.traceId }}"'
+      tracesToMetrics:
+        datasourceUid: prometheus
+        spanStartTimeShift: "-30m"
+        spanEndTimeShift: "30m"
+        queries:
+          - name: "Request rate"
+            query: sum by (service_name) (rate(http_server_request_duration_seconds_count{$$__tags}[5m]))
+      serviceMap:
+        datasourceUid: prometheus
+      spanBar:
+        type: "Tag"
+        tag: service.name
+      nodeGraph:
+        enabled: true
+      search:
+        hide: false
+      lokiSearch:
+        datasourceUid: loki
+
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+    jsonData:
+      timeInterval: 15s
+      exemplarTraceIdDestinations:
+        - datasourceUid: tempo
+          name: trace_id
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: true
+    jsonData:
+      maxLines: 5000
+      derivedFields:
+        - datasourceUid: tempo
+          # trace_id is ingested as structured metadata; match it directly.
+          matcherType: label
+          matcherRegex: trace_id
+          name: TraceID
+          url: "$${__value.raw}"
+          urlDisplayLabel: "View trace"

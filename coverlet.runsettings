@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <!-- Cobertura for the coverage gate + dashboards, OpenCover for SonarQube. -->
+          <Format>opencover,cobertura</Format>
+          <!-- Only the service's own assemblies are instrumented; EF migration
+               snapshots/designers are generated code and excluded by policy. -->
+          <Include>[Agrovesto.Backend.API]*,[Agrovesto.Backend.MonitoringEvaluation.API]*</Include>
+          <Exclude>[Agrovesto.Backend.API]Agrovesto.Backend.API.Migrations.*</Exclude>
+          <ExcludeByFile>**/Migrations/**,**/*.Designer.cs,**/obj/**,**/*.g.cs</ExcludeByFile>
+          <ExcludeByAttribute>Obsolete,GeneratedCodeAttribute,CompilerGeneratedAttribute</ExcludeByAttribute>
+          <UseSourceLink>true</UseSourceLink>
+          <DeterministicReport>true</DeterministicReport>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

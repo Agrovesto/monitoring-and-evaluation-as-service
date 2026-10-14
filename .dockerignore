@@ -1,0 +1,40 @@
+# Source-control and metadata
+.git/
+.gitignore
+.gitattributes
+.dockerignore
+Dockerfile
+README.md
+docs/
+*.md
+
+# Local tooling / build output
+**/bin/
+**/obj/
+**/out/
+artifacts/
+TestResults/
+coverage*.xml
+**/*.trx
+.vs/
+.idea/
+*.user
+*.suo
+**/.DS_Store
+
+# Tests are executed in CI before the image is built; keep them out of the
+# runtime build context for determinism and size.
+Agrovesto.Backend.MonitoringEvaluation.Test/
+tools/
+
+# Deployment + environment material (state and secrets live outside the
+# checkout, per the operational contract).
+deploy/
+.github/
+**/appsettings.Local.json
+**/*.env
+**/*.env.*
+!**/*.env.example
+secrets/
+state/
+logs/

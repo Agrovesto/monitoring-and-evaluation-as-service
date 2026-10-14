@@ -1,0 +1,79 @@
+# =============================================================================
+# Local development overlay — disposable SQL Server + relaxed app settings.
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+#
+# The bundled SQL Server uses the Developer/SQLEXPRESS-class license terms
+# of the official image — LOCAL AND DISPOSABLE USE ONLY, never for staging
+# or production data (see docs/operations.md#database).
+# =============================================================================
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: me-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set a strong LOCAL-only password in .env}
+      MSSQL_PID: Developer
+    ports:
+      - "127.0.0.1:${MSSQL_HOST_PORT:-1433}:1433"
+    volumes:
+      - ${ME_STATE_DIR:?}/data/mssql:/var/opt/mssql
+    networks:
+      - me-data-net
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -l 3"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 2g
+    cpus: 1.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
+
+  me-api-blue:
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_URLS: "http://0.0.0.0:8080"
+      ASPNETCORE_ENVIRONMENT: Development
+      DEPLOYMENT_SLOT: blue
+      Observability__Slot: blue
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: ${ME_EDGE_SUBNET:-172.30.0.0/24}
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=NomaosMe;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+      Jwt__Key: "${LOCAL_JWT_KEY:-local-development-signing-key-local-development-signing-key-0123456789abcdef}"
+      Jwt__Issuer: "https://issuer.local"
+      Jwt__Audience: "me-api-local"
+      Swagger__Enabled: "true"
+      RateLimiting__Enabled: "false"
+      InternalAccess__Enabled: "false"
+      Observability__OtlpEndpoint: ""
+      Observability__MinimumLevel: Debug
+
+  me-api-green:
+    profiles: ["green-local"] # opt-in only; a second slot is rarely needed locally
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_URLS: "http://0.0.0.0:8080"
+      ASPNETCORE_ENVIRONMENT: Development
+      DEPLOYMENT_SLOT: green
+      Observability__Slot: green
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: ${ME_EDGE_SUBNET:-172.30.0.0/24}
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=NomaosMe;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+      Jwt__Key: "${LOCAL_JWT_KEY:-local-development-signing-key-local-development-signing-key-0123456789abcdef}"
+      Jwt__Issuer: "https://issuer.local"
+      Jwt__Audience: "me-api-local"
+      Swagger__Enabled: "true"
+      RateLimiting__Enabled: "false"
+      InternalAccess__Enabled: "false"
+      Observability__OtlpEndpoint: ""

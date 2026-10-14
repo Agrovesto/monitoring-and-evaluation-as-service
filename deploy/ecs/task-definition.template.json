@@ -1,0 +1,61 @@
+{
+  "family": "nomaos-monitoring-evaluation-api",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "__EXECUTION_ROLE_ARN__",
+  "taskRoleArn": "__TASK_ROLE_ARN__",
+  "containerDefinitions": [
+    {
+      "name": "me-api",
+      "image": "__IMAGE__",
+      "essential": true,
+      "portMappings": [
+        { "containerPort": 8080, "hostPort": 8080, "protocol": "tcp" }
+      ],
+      "environment": [
+        { "name": "ASPNETCORE_URLS", "value": "http://0.0.0.0:8080" },
+        { "name": "ASPNETCORE_ENVIRONMENT", "value": "__ENVIRONMENT__" },
+        { "name": "DEPLOYMENT_SLOT", "value": "ecs" },
+        { "name": "Observability__Slot", "value": "ecs" },
+        { "name": "APP_VERSION", "value": "__VERSION__" },
+        { "name": "GIT_SHA", "value": "__GIT_SHA__" },
+        { "name": "ForwardedHeaders__Enabled", "value": "true" },
+        { "name": "Observability__OtlpEndpoint", "value": "__OTLP_ENDPOINT__" }
+      ],
+      "secrets": [
+        { "name": "ConnectionStrings__DefaultConnection", "valueFrom": "__SECRET_ARN__:ConnectionStrings__DefaultConnection::" },
+        { "name": "Jwt__Key", "valueFrom": "__SECRET_ARN__:Jwt__Key::" },
+        { "name": "Jwt__Issuer", "valueFrom": "__SECRET_ARN__:Jwt__Issuer::" },
+        { "name": "Jwt__Audience", "valueFrom": "__SECRET_ARN__:Jwt__Audience::" },
+        { "name": "InternalAccess__ApiKey", "valueFrom": "__SECRET_ARN__:InternalAccess__ApiKey::" }
+      ],
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/live || exit 1"],
+        "interval": 15,
+        "timeout": 5,
+        "retries": 5,
+        "startPeriod": 30
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "__LOG_GROUP__",
+          "awslogs-region": "__REGION__",
+          "awslogs-stream-prefix": "me-api"
+        }
+      },
+      "readonlyRootFilesystem": false,
+      "stopTimeout": 30
+    }
+  ],
+  "runtimePlatform": {
+    "operatingSystemFamily": "LINUX",
+    "cpuArchitecture": "X86_64"
+  },
+  "tags": [
+    { "key": "service", "value": "monitoring-evaluation-api" },
+    { "key": "managed-by", "value": "deploy/ecs" }
+  ]
+}

@@ -1,0 +1,151 @@
+name: Package & Deploy
+
+on:
+  push:
+    branches: [devops]         # auto-package on integration branch
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [staging, production]
+      image_tag:
+        description: "Image tag (defaults to the commit SHA)"
+        required: false
+      deploy:
+        description: "Run remote blue/green deploy automation"
+        required: true
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: nomaos-monitoring-evaluation-api
+  REGISTRY: ghcr.io
+
+jobs:
+  package:
+    name: Build, scan, publish immutable image
+    runs-on: ubuntu-24.04
+    outputs:
+      image_ref: ${{ steps.meta.outputs.image_ref }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute tag
+        id: tag
+        run: |
+          TAG="${{ inputs.image_tag }}"
+          [ -z "$TAG" ] && TAG="sha-${GITHUB_SHA::12}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Docker metadata
+        id: meta
+        run: echo "image_ref=${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build (no push) + load for scanning
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ steps.meta.outputs.image_ref }}
+          build-args: |
+            VERSION=${{ steps.tag.outputs.tag }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image (fails on HIGH/CRITICAL fixable)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image_ref }}
+          severity: CRITICAL,HIGH
+          vuln-type: os,library
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push immutable image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.image_ref }}
+          build-args: |
+            VERSION=${{ steps.tag.outputs.tag }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+
+  preflight:
+    name: Remote pre-flight checks
+    needs: package
+    if: ${{ inputs.deploy == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment || 'staging' }}
+    steps:
+      - name: Provision SSH key
+        run: |
+          install -m 600 /dev/null "$HOME/.ssh_deploy_key"
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > "$HOME/.ssh_deploy_key"
+      - name: config-validate + bootstrap --check on host
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -i "$HOME/.ssh_deploy_key" -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
+            'cd /opt/agrovesto/monitoring-evaluation/repo && deploy/scripts/config-validate.sh && deploy/scripts/bootstrap.sh --check'
+
+  deploy:
+    name: Blue/green deploy on host
+    needs: [package, preflight]
+    if: ${{ inputs.deploy == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment || 'staging' }}
+    steps:
+      - name: Provision SSH key
+        run: |
+          install -m 600 /dev/null "$HOME/.ssh_deploy_key"
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > "$HOME/.ssh_deploy_key"
+
+      - name: Deploy immutable image
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          IMAGE_REF: ${{ needs.package.outputs.image_ref }}@${{ needs.package.outputs.digest }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh_deploy_key" -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
+            "cd /opt/agrovesto/monitoring-evaluation/repo && \
+             IMAGE_REF='$IMAGE_REF' EXPECTED_COMMIT='${{ github.sha }}' deploy/scripts/deploy.sh"
+
+      - name: Post-deploy health evidence
+        if: always()
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -i "$HOME/.ssh_deploy_key" -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
+            'deploy/scripts/status.sh' || true

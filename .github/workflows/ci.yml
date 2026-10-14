@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [devops, main]
+  push:
+    branches: [devops, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-gate:
+    name: Build, test, coverage gate
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # needed for deterministic SourceRevisionId/versioning
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Build (Release, treat warnings as errors)
+        run: dotnet build -c Release --no-restore -warnaserror
+
+      - name: Test with coverage gate (>=95% line & branch on observability/health config scopes)
+        env:
+          MIN_LINE_COVERAGE: "0.95"
+          MIN_BRANCH_COVERAGE: "0.95"
+        run: Agrovesto.Backend.MonitoringEvaluation.Test/run-tests-with-coverage.sh
+
+      - name: Upload test + coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-artifacts-${{ github.run_id }}
+          path: |
+            artifacts/test-results/**
+          retention-days: 14
+          if-no-files-found: ignore

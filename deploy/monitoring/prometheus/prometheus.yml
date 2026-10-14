@@ -1,0 +1,61 @@
+# Prometheus — scrape configuration (local profile).
+# - alloy: /metrics on Alloy's HTTP server carries the converted app OTLP
+#   metrics AND Alloy's own otelcol_* delivery telemetry.
+# - blackbox: active probes through the edge for availability/readiness.
+# - tempo/loki/prometheus: component self-monitoring.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: nomaos-me-local
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
+
+  - job_name: blackbox-edge
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://edge/__edge_health_default
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: blackbox-app-ready
+    metrics_path: /probe
+    params:
+      module: [http_2xx_follow200]
+    static_configs:
+      - targets:
+          - http://edge/health/ready
+          - http://edge/health/live
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: tempo
+    static_configs:
+      - targets: ["tempo:3200"]
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["prometheus:9090"]

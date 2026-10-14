@@ -1,0 +1,102 @@
+# Alert rules — Monitoring & Evaluation API.
+# Thresholds are the defaults for the local profile; override per
+# environment per docs/operations.md#thresholds. All rules have full
+# ownership/routing context in operations.md#alerting.
+groups:
+  - name: availability
+    rules:
+      - alert: MonitoringEvaluationProbeDown
+        expr: probe_success{job=~"blackbox-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: monitoring-evaluation
+        annotations:
+          summary: "Probe failing: {{ $labels.instance }}"
+          description: "Blackbox probe through the edge has been failing for >2m. Runbook: docs/operations.md#runbook-service-down"
+          runbook_url: https://github.com/Agrovesto/monitoring-and-evaluation-as-service/blob/devops/docs/operations.md
+
+      - alert: MonitoringEvaluationUpstream5xxHigh
+        # Converted OTel server metrics (rates of 5xx response completions).
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            /
+          sum(rate(http_server_request_duration_seconds_count[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          team: monitoring-evaluation
+        annotations:
+          summary: "5xx rate above 5% for 10m"
+          description: "5xx fraction of HTTP server requests exceeded 5% over the last 10 minutes."
+          runbook_url: https://github.com/Agrovesto/monitoring-and-evaluation-as-service/blob/devops/docs/operations.md
+
+      - alert: MonitoringEvaluationLatencyP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_server_request_duration_seconds_bucket[10m])) by (le)
+          ) > 2
+        for: 15m
+        labels:
+          severity: warning
+          team: monitoring-evaluation
+        annotations:
+          summary: "HTTP p95 latency above 2s for 15m"
+          description: "95th percentile of server request duration exceeded 2 seconds over the last 10 minutes."
+          runbook_url: https://github.com/Agrovesto/monitoring-and-evaluation-as-service/blob/devops/docs/operations.md
+
+  - name: pipeline
+    rules:
+      # OTLP telemetry must not silently die: any non-zero send-failure rate
+      # from Alloy exporters means traces/metrics/logs are being dropped.
+      - alert: MonitoringEvaluationOtelExporterSendFailed
+        expr: |
+          rate(otelcol_exporter_send_failed_spans_total[5m]) > 0
+          or rate(otelcol_exporter_send_failed_metric_points_total[5m]) > 0
+          or rate(otelcol_exporter_send_failed_log_records_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: critical
+          team: monitoring-evaluation
+        annotations:
+          summary: "Observability exporter dropping telemetry ({{ $labels.exporter }})"
+          description: "Alloy is failing to deliver at least one signal type; observability data loss in progress."
+          runbook_url: https://github.com/Agrovesto/monitoring-and-evaluation-as-service/blob/devops/docs/operations.md
+
+      - alert: MonitoringEvaluationOtelReceiverRefused
+        expr: |
+          rate(otelcol_receiver_refused_spans_total[5m]) > 0
+          or rate(otelcol_receiver_refused_log_records_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          team: monitoring-evaluation
+        annotations:
+          summary: "OTLP receiver refusing telemetry"
+          description: "Collector receiver backpressure — telemetry is being refused at ingestion."
+          runbook_url: https://github.com/Agrovesto/monitoring-and-evaluation-as-service/blob/devops/docs/operations.md
+
+  - name: certificates
+    rules:
+      # Fires only for https targets (probe_ssl_earliest_cert_expiry is only
+      # set when TLS is negotiated).
+      - alert: MonitoringEvaluationCertExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry - time()) < 14 * 24 * 3600
+        for: 1h
+        labels:
+          severity: warning
+          team: monitoring-evaluation
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in < 14 days"
+          description: "Rotate before expiry; remaining validity is {{ $value | humanizeDuration }}."
+          runbook_url: https://github.com/Agrovesto/monitoring-and-evaluation-as-service/blob/devops/docs/operations.md
+
+      - alert: MonitoringEvaluationCertExpiringCritical
+        expr: (probe_ssl_earliest_cert_expiry - time()) < 3 * 24 * 3600
+        for: 10m
+        labels:
+          severity: critical
+          team: monitoring-evaluation
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in < 3 days"
+          runbook_url: https://github.com/Agrovesto/monitoring-and-evaluation-as-service/blob/devops/docs/operations.md

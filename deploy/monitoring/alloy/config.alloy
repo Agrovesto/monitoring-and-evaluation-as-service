@@ -1,0 +1,186 @@
+// =============================================================================
+// Grafana Alloy — Monitoring & Evaluation pipeline (ADDITION to the
+// reference; the collector deployment/config was not part of it).
+//
+//   OTLP gRPC/HTTP (4317/4318) in → batch → Tempo (traces)
+//                                        → Prometheus exporter (metrics)
+//                                        → Loki (OTLP logs when enabled)
+//   Docker stdout (app containers) → Loki with parsed JSON fields
+//
+// Canonical Loki route = stdout scraping. The OTLP log pipeline is included
+// for the opt-in case (Observability__OtlpLogsEnabled=true); to avoid
+// ingesting the same event twice, app containers then carry the container
+// label me.logs.route="otlp" and the docker source drops them.
+// =============================================================================
+
+logging {
+  level  = "info"
+  format = "json"
+}
+
+// ---------------------------------------------------------------- containers
+discovery.docker "app_containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "app_stdout_logs" {
+  targets = discovery.docker.app_containers.targets
+
+  // Only application containers of this service are scraped into Loki.
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/?me-api-(blue|green)"
+    action        = "keep"
+  }
+
+  // Canonical-route guard: containers explicitly moved to OTLP log export
+  // are NOT scraped (prevents duplicate ingestion of the same event).
+  rule {
+    source_labels = ["__meta_docker_container_label_me_logs_route"]
+    regex         = "otlp"
+    action        = "drop"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/?(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "app_stdout" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.app_stdout_logs.output
+  forward_to       = [loki.process.app_json.receiver]
+  relabel_rules    = discovery.relabel.app_stdout_logs.rules
+  refresh_interval = "15s"
+}
+
+// ------------------------------------------------------------------ JSON logs
+// The app emits exactly one JSON object per line (see JsonLogFormatter).
+// Parse the REAL layout: fields are top-level, custom properties nested
+// under "properties". Classic Serilog JsonFormatter output (Properties.*)
+// is handled as a defensive fallback.
+loki.process "app_json" {
+  forward_to = [loki.write.local.receiver]
+
+  stage.json {
+    expressions = {
+      timestamp   = "timestamp",
+      level       = "level",
+      message     = "message",
+      trace_id    = "trace_id",
+      span_id     = "span_id",
+      service     = "service",
+      environment = "environment",
+      slot        = "slot",
+      version     = "version",
+      commit      = "commit",
+      nested_trace_id = "\"Properties.trace_id\"",
+      nested_level    = "\"Properties.level\"",
+    }
+  }
+
+  // Defensive fallback for non-flat layouts.
+  stage.template {
+    source   = "trace_id"
+    template = "{{ if .Value }}{{ .Value }}{{ else }}{{ .Extracted.nested_trace_id }}{{ end }}"
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ if .Value }}{{ .Value }}{{ else if .Extracted.nested_level }}{{ .Extracted.nested_level }}{{ else }}info{{ end }}"
+  }
+
+  // UTC ISO-8601 timestamps emitted by the app formatter.
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+
+  // Bounded labels only — trace_id goes to structured metadata (never a
+  // label, per Loki cardinality rules) so Grafana can link a log line to
+  // its trace without exploding the index.
+  stage.labels {
+    values = {
+      level       = "level",
+      service     = "service",
+      environment = "environment",
+      slot        = "slot",
+    }
+  }
+
+  stage.structured_metadata {
+    values = {
+      trace_id   = "trace_id",
+      span_id    = "span_id",
+      version    = "version",
+      commit     = "commit",
+      container  = "container",
+    }
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// ---------------------------------------------------------------------- OTLP
+otelcol.receiver.otlp "app" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    traces  = [otelcol.processor.batch.default.input]
+    metrics = [otelcol.processor.batch.default.input]
+    logs    = [otelcol.processor.batch.logs.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  send_batch_size     = 512
+  send_batch_max_size = 1024
+  timeout             = "5s"
+
+  output {
+    traces  = [otelcol.exporter.otlp.tempo.input]
+    metrics = [otelcol.exporter.prometheus.app.input]
+  }
+}
+
+otelcol.processor.batch "logs" {
+  send_batch_size     = 1000
+  send_batch_max_size = 1024
+  timeout             = "2s"
+
+  output {
+    logs = [otelcol.exporter.loki.otlp_logs.input]
+  }
+}
+
+// ---------------------------------------------------------------- exporters
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+
+// App metrics converted to Prometheus format and exposed for scraping on
+// Alloy's built-in HTTP server (/metrics on :12345 — which also carries
+// Alloy's own otelcol_* telemetry used by the delivery-failure alerts).
+otelcol.exporter.prometheus "app" {
+  forward_to = []
+}
+
+// Opt-in OTLP log path (only receives when apps enable OtlpLogsEnabled).
+otelcol.exporter.loki "otlp_logs" {
+  forward_to = [loki.write.local.receiver]
+}

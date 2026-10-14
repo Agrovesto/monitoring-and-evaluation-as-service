@@ -1,0 +1,111 @@
+# =============================================================================
+# Nomaos Monitoring & Evaluation API — base blue/green stack (staging/EC2)
+#
+# Services:
+#   edge          — nginx edge proxy (only approved ingress)
+#   me-api-blue   — application slot "blue"
+#   me-api-green  — application slot "green"
+#
+# Networks: me-edge-net (ingress-facing) is separated from me-data-net
+# (internal: data + observability services). Diagnostic slot ports are bound
+# to loopback with non-overlapping, overridable allocations. Persistent
+# state (env, nginx routing, snapshots, backups) lives OUTSIDE the checkout
+# under ${ME_STATE_DIR}.
+#
+# Required environment for substitution (see .env.example):
+#   ME_STATE_DIR, ME_API_IMAGE
+# =============================================================================
+
+name: nomaos-me
+
+networks:
+  me-edge-net:
+    driver: bridge
+    ipam:
+      config:
+        # Fixed /24 window keeps ForwardedHeaders trust deterministic.
+        - subnet: ${ME_EDGE_SUBNET:-172.30.0.0/24}
+  me-data-net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${ME_DATA_SUBNET:-172.31.0.0/24}
+
+services:
+  edge:
+    image: nginx:1.27.4-alpine
+    container_name: me-edge
+    restart: unless-stopped
+    ports:
+      - "${EDGE_HTTP_PORT:-80}:80"
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${ME_STATE_DIR:?}/nginx/conf.d:/etc/nginx/conf.d:ro
+    networks:
+      - me-edge-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/__edge_health_default"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_limit: 128m
+    cpus: 0.25
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
+
+  me-api-blue: &me-api
+    image: ${ME_API_IMAGE:?ME_API_IMAGE must reference the approved immutable image}
+    container_name: me-api-blue
+    restart: unless-stopped
+    env_file:
+      - ${ME_STATE_DIR:?}/env/me-api.env
+    environment:
+      ASPNETCORE_URLS: "http://0.0.0.0:8080"
+      ASPNETCORE_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-Staging}
+      DEPLOYMENT_SLOT: blue
+      Observability__Slot: blue
+      ForwardedHeaders__Enabled: "true"
+      # Trust only the fixed edge-network subnet (see network definition).
+      ForwardedHeaders__KnownNetworks__0: ${ME_EDGE_SUBNET:-172.30.0.0/24}
+    ports:
+      # Loopback-bound diagnostic port (deploy verification/operator use).
+      - "127.0.0.1:${BLUE_HOST_PORT:-8081}:8080"
+    networks:
+      - me-edge-net
+      - me-data-net
+    volumes:
+      - ${ME_STATE_DIR:?}/logs/blue:/app/logs
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${APP_MEM_LIMIT:-768m}
+    cpus: ${APP_CPU_LIMIT:-1.0}
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
+
+  me-api-green:
+    <<: *me-api
+    container_name: me-api-green
+    environment:
+      ASPNETCORE_URLS: "http://0.0.0.0:8080"
+      ASPNETCORE_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-Staging}
+      DEPLOYMENT_SLOT: green
+      Observability__Slot: green
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: ${ME_EDGE_SUBNET:-172.30.0.0/24}
+    ports:
+      - "127.0.0.1:${GREEN_HOST_PORT:-8082}:8080"
+    volumes:
+      - ${ME_STATE_DIR:?}/logs/green:/app/logs

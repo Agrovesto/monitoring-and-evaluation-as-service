@@ -30,6 +30,16 @@
     <PackageReference Include="AWS.Logger.SeriLog" Version="3.4.0" />
     <PackageReference Include="AWS.Logger.AspNetCore" Version="3.4.0" />
 
+    <!-- OpenTelemetry (versions pinned; verified against upstream releases) -->
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.19.1" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.19.1" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.19.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.19.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.19.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.SqlClient" Version="1.19.0" />
+    <!-- Optional OTLP log bridge (stdout scraping remains the canonical Loki route) -->
+    <PackageReference Include="Serilog.Sinks.OpenTelemetry" Version="4.2.0" />
+
     <!-- Health Checks -->
     <PackageReference Include="AspNetCore.HealthChecks.Aws.S3" Version="8.0.1" />
     <PackageReference Include="AspNetCore.HealthChecks.SqlServer" Version="8.0.1" />
