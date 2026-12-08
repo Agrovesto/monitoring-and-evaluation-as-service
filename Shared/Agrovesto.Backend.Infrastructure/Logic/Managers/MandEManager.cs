@@ -723,12 +723,13 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 // fields are recalculated from all of their inputs, not just the ones
                 // this request happened to change.
                 var numericData = new Dictionary<string, decimal>();
-                foreach (var (existingKey, existingValue) in existingData)
+                foreach (var existingKey in existingData.Keys.ToList())
                 {
+                    var existingValue = existingData[existingKey];
                     if (existingValue is JsonElement existingElement)
                     {
-                        existingData[existingKey] = UnwrapJsonElement(existingElement);
-                        existingValue = existingData[existingKey]!;
+                        existingValue = UnwrapJsonElement(existingElement);
+                        existingData[existingKey] = existingValue;
                     }
 
                     if (existingValue is not null
