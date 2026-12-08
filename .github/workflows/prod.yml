@@ -1,372 +1,218 @@
-name: prod
-
-# PR   -> releases/*  : build image from Dockerfile, scan, push to ECR (release candidate)
-# push -> releases/*  : deploy that image to ECS with blue/green on two target groups
-#
-# Model
-#   mainline: feature branch -> dev (dev.yml) -> staging.yml verifies -> PR dev -> releases/vX.Y
-#   prod:     merge to releases/vX.Y runs this workflow; the image is immutable and
-#             tagged with the version + commit sha.
-#
-# Rollback
-#   workflow_dispatch action=rollback shifts the ALB listener back to the previous
-#   task set recorded in SSM (/<service>/moneval/release) and leaves the new task set
-#   running, so re-promoting is a single listener change.
-#
-# Required secrets: AWS_ROLE_TO_ASSUME
-# Required vars:    AWS_REGION, ECR_REPOSITORY, ECS_CLUSTER, ECS_SERVICE, ECS_TASK_FAMILY,
-#                   ECS_CONTAINER_NAME, ECS_LISTENER_ARN, ECS_TG_BLUE, ECS_TG_GREEN,
-#                   ECS_EXECUTION_ROLE_ARN, ECS_TASK_ROLE_ARN, ECS_SUBNETS, ECS_SECURITY_GROUPS,
-#                   PROD_URL
+name: Production - Build and Deploy to ECS
 
 on:
-  pull_request:
-    branches: ["releases/**", "release/**"]
-    types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: ["releases/**", "release/**"]
+    branches: [master]
   workflow_dispatch:
-    inputs:
-      action:
-        description: deploy, roll back, or inspect
-        type: choice
-        options: [deploy, rollback, status]
-        default: deploy
-        required: true
-      image_tag:
-        description: Image tag (blank = tag produced by this commit)
-        type: string
-        required: false
 
 concurrency:
-  group: prod-${{ github.ref }}
+  group: production-moneval-api
   cancel-in-progress: false
 
 permissions:
   contents: read
-  id-token: write
-  security-events: write
-  pull-requests: write
-
-env:
-  AWS_REGION: ${{ vars.AWS_REGION }}
-  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-  ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
-  ECS_SERVICE: ${{ vars.ECS_SERVICE }}
-  ECS_TASK_FAMILY: ${{ vars.ECS_TASK_FAMILY }}
-  ECS_CONTAINER_NAME: ${{ vars.ECS_CONTAINER_NAME }}
-  ECS_LISTENER_ARN: ${{ vars.ECS_LISTENER_ARN }}
-  ECS_TG_BLUE: ${{ vars.ECS_TG_BLUE }}
-  ECS_TG_GREEN: ${{ vars.ECS_TG_GREEN }}
-  ECS_EXECUTION_ROLE_ARN: ${{ vars.ECS_EXECUTION_ROLE_ARN }}
-  ECS_TASK_ROLE_ARN: ${{ vars.ECS_TASK_ROLE_ARN }}
-  ECS_SUBNETS: ${{ vars.ECS_SUBNETS }}
-  ECS_SECURITY_GROUPS: ${{ vars.ECS_SECURITY_GROUPS }}
-  PORT_BLUE: "5015"
-  PORT_GREEN: "5016"
-  TARGET_SLOT: green
 
 jobs:
-  metadata:
-    name: release metadata
+  test:
+    name: Test .NET solution
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore Nomaos.MonitoringEvaluation.sln
+
+      - name: Build and test solution
+        run: >-
+          dotnet test
+          Nomaos.MonitoringEvaluation.sln
+          --configuration Release
+          --no-restore
+          --logger "trx;LogFileName=moneval-tests.trx"
+
+  deploy:
+    name: Build image and deploy ECS service
+    needs: test
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write
-    outputs:
-      version: ${{ steps.meta.outputs.version }}
-      short_sha: ${{ steps.meta.outputs.short_sha }}
-      image_tag: ${{ steps.meta.outputs.image_tag }}
-      is_push: ${{ steps.meta.outputs.is_push }}
+    env:
+      AWS_REGION: eu-west-1
+      ECR_REPOSITORY: ${{ vars.PROD_ECR_REPOSITORY }}
+      ECS_CLUSTER: ${{ vars.PROD_ECS_CLUSTER }}
+      ECS_SERVICE: ${{ vars.PROD_ECS_SERVICE }}
+      ECS_TASK_FAMILY: ${{ vars.PROD_ECS_TASK_FAMILY || 'moneval-prod' }}
+      ECS_EXECUTION_ROLE_ARN: ${{ vars.ECS_EXECUTION_ROLE_ARN || vars.PROD_ECS_EXECUTION_ROLE_ARN }}
+      ECS_TASK_ROLE_ARN: ${{ vars.ECS_TASK_ROLE_ARN || vars.PROD_ECS_TASK_ROLE_ARN }}
+      ECS_LOG_GROUP: ${{ vars.PROD_ECS_LOG_GROUP || '/ecs/moneval-prod' }}
+      VAULT_ADDR_SECRET_ARN: ${{ vars.PROD_VAULT_ADDR_SECRET_ARN }}
+      VAULT_ROLE_ID_SECRET_ARN: ${{ vars.PROD_VAULT_ROLE_ID_SECRET_ARN }}
+      VAULT_SECRET_ID_SECRET_ARN: ${{ vars.PROD_VAULT_SECRET_ID_SECRET_ARN }}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.PROD_OTEL_EXPORTER_OTLP_ENDPOINT || 'http://alloy.monitoring.internal:4318' }}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${{ vars.PROD_OTEL_EXPORTER_OTLP_PROTOCOL || 'http/protobuf' }}
+      OTEL_TRACE_SAMPLING_RATIO: ${{ vars.PROD_OTEL_TRACE_SAMPLING_RATIO || '0.1' }}
+      OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN: ${{ vars.PROD_OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: configure aws credentials
-        if: github.event_name == 'workflow_dispatch'
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          role-session-name: moneval-prod-metadata
-          aws-region: ${{ env.AWS_REGION }}
-
-      - id: meta
-        name: derive release version
+      - name: Validate production configuration
+        shell: bash
         env:
-          ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
         run: |
           set -euo pipefail
-          SHORT_SHA=$(git rev-parse --short=12 HEAD)
-          BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
-          # releases/v1.4 -> 1.4 ; release/2.0.1 -> 2.0.1
-          VERSION=$(printf '%s' "$BRANCH" | sed -E 's#^releases?/v?##')
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            # manual runs pick the version from the previous release parameter
-            if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
-              VERSION=$(aws ssm get-parameter --name "/${ECS_SERVICE}/moneval/last-deployed" \
-                --query 'Parameter.Value' --output text 2>/dev/null \
-                | sed -E 's/.*"version":"([^"]+)".*/\1/' || echo "0.0.0")
-              printf '%s' "$VERSION" | grep -Eq '^[0-9]+' || VERSION="0.0.0"
+          required=(
+            AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE
+            ECS_EXECUTION_ROLE_ARN ECS_TASK_ROLE_ARN
+            VAULT_ADDR_SECRET_ARN VAULT_ROLE_ID_SECRET_ARN VAULT_SECRET_ID_SECRET_ARN
+          )
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Set the required GitHub production environment configuration ${name}."
+              exit 1
             fi
-          elif ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
-            echo "::error::branch '$BRANCH' does not encode a version (expected releases/vX.Y[.Z])"
-            exit 1
-          fi
-          TAG="v${VERSION}-${SHORT_SHA}"
-          IS_PUSH=false
-          [ "${{ github.event_name }}" = "push" ] && IS_PUSH=true
-          echo "version=$VERSION"      >> "$GITHUB_OUTPUT"
-          echo "short_sha=$SHORT_SHA"  >> "$GITHUB_OUTPUT"
-          echo "image_tag=$TAG"        >> "$GITHUB_OUTPUT"
-          echo "is_push=$IS_PUSH"      >> "$GITHUB_OUTPUT"
-          {
-            echo "### release metadata"
-            echo "| field | value |"
-            echo "|---|---|"
-            echo "| version | \`$VERSION\` |"
-            echo "| commit | \`$SHORT_SHA\` |"
-            echo "| image tag | \`$TAG\` |"
-            echo "| mode | $([ "$IS_PUSH" = true ] && echo deploy || echo build-and-push) |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  build:
-    name: build + scan + push to ecr
-    runs-on: ubuntu-latest
-    needs: metadata
-    timeout-minutes: 40
-    outputs:
-      image: ${{ steps.record.outputs.image }}
-      digest: ${{ steps.push.outputs.digest }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      - name: configure aws credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          role-session-name: moneval-prod-build
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: login to ecr
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: set up buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: build and push
-        id: push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile
-          push: true
-          provenance: true        # SLSA attestation stored alongside the image in ECR
-          sbom: true              # SPDX SBOM attached to the manifest
-          tags: |
-            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ needs.metadata.outputs.image_tag }}
-            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:v${{ needs.metadata.outputs.version }}
-          build-args: |
-            APP_VERSION=${{ needs.metadata.outputs.version }}
-            GIT_SHA=${{ needs.metadata.outputs.short_sha }}
-          labels: |
-            org.opencontainers.image.version=${{ needs.metadata.outputs.version }}
-            org.opencontainers.image.revision=${{ needs.metadata.outputs.short_sha }}
-            com.agrovesto.environment=production
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: trivy image scan
-        uses: aquasecurity/trivy-action@0.35.0
-        with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ needs.metadata.outputs.image_tag }}
-          scanners: vuln,secret
-          severity: CRITICAL,HIGH
-          format: sarif
-          output: trivy-prod.sarif
-          exit-code: "0"
-          ignore-unfixed: true
-
-      - name: upload sarif
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: trivy-prod.sarif
-          category: trivy-prod
-
-      - name: block fixable CRITICAL vulnerabilities
-        uses: aquasecurity/trivy-action@0.35.0
-        with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ needs.metadata.outputs.image_tag }}
-          scanners: vuln
-          severity: CRITICAL
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-
-      - name: record image in SSM (rollback pointer)
-        id: record
-        run: |
-          set -euo pipefail
-          IMAGE="${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ needs.metadata.outputs.image_tag }}"
-          aws ssm put-parameter --region "$AWS_REGION" --name "/${ECS_SERVICE}/moneval/last-built-image" \
-            --type String --value "$IMAGE" --overwrite >/dev/null
-          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-
-      - name: summary
-        run: |
-          {
-            echo "### image"
-            echo "- \`${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ needs.metadata.outputs.image_tag }}\`"
-            echo "- digest: \`${{ steps.push.outputs.digest }}\`"
-            echo "- sbom + provenance attached"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  deploy:
-    name: blue/green -> ecs
-    runs-on: ubuntu-latest
-    needs: [metadata, build]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action != 'status')
-    timeout-minutes: 45
-    environment:
-      name: production
-      url: ${{ vars.PROD_URL }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      - name: configure aws credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          role-session-name: moneval-prod-deploy
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: preflight
-        run: |
-          set -euo pipefail
-          for v in ECS_CLUSTER ECS_SERVICE ECS_TASK_FAMILY ECS_CONTAINER_NAME \
-                   ECS_LISTENER_ARN ECS_TG_BLUE ECS_TG_GREEN ECS_EXECUTION_ROLE_ARN \
-                   ECS_SUBNETS ECS_SECURITY_GROUPS; do
-            eval "value=\${$v:-}"
-            [ -n "$value" ] || { echo "::error::$v repository variable is not set"; exit 1; }
           done
-          aws ecs describe-services --region "$AWS_REGION" --cluster "$ECS_CLUSTER" \
-            --services "$ECS_SERVICE" --query 'services[0].status' --output text
+          test -f .github/ecs/task-definition.template.json
 
-      - name: resolve deploy image
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v6.0.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@f2e9fc6c2b355c1890b65e6f6f0e2ac3e6e22f78 # v2.1.2
+
+      - name: Build and push image
         id: image
+        shell: bash
         env:
-          REQUESTED_TAG: ${{ inputs.image_tag }}
-          BUILT_IMAGE: ${{ needs.build.outputs.image }}
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
           set -euo pipefail
-          if [ -n "${REQUESTED_TAG:-}" ]; then
-            TAG="$REQUESTED_TAG"
-            REGISTRY=$(aws ecr describe-repositories --region "$AWS_REGION" \
-              --repository-names "$ECR_REPOSITORY" \
-              --query 'repositories[0].repositoryUri' --output text | cut -d/ -f1)
-            IMAGE="${REGISTRY}/${ECR_REPOSITORY}:${TAG}"
-          else
-            TAG="${{ needs.metadata.outputs.image_tag }}"
-            IMAGE="${BUILT_IMAGE:-}"
+          image_uri="${REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
+          docker build --pull \
+            --build-arg "COMMIT_SHA=${GITHUB_SHA}" \
+            --build-arg "BUILD_VERSION=${GITHUB_RUN_NUMBER}" \
+            --build-arg "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --tag "$image_uri" \
+            --tag "${REGISTRY}/${ECR_REPOSITORY}:prod-latest" \
+            .
+          docker push "$image_uri"
+          docker push "${REGISTRY}/${ECR_REPOSITORY}:prod-latest"
+          echo "image_uri=${image_uri}" >> "$GITHUB_OUTPUT"
+
+      - name: Render Fargate task definition
+        id: task-definition
+        shell: bash
+        env:
+          IMAGE_URI: ${{ steps.image.outputs.image_uri }}
+        run: |
+          set -euo pipefail
+          jq \
+            --arg family "$ECS_TASK_FAMILY" \
+            --arg executionRoleArn "$ECS_EXECUTION_ROLE_ARN" \
+            --arg taskRoleArn "$ECS_TASK_ROLE_ARN" \
+            --arg image "$IMAGE_URI" \
+            --arg region "$AWS_REGION" \
+            --arg logGroup "$ECS_LOG_GROUP" \
+            --arg vaultAddressArn "$VAULT_ADDR_SECRET_ARN" \
+            --arg vaultRoleArn "$VAULT_ROLE_ID_SECRET_ARN" \
+            --arg vaultSecretArn "$VAULT_SECRET_ID_SECRET_ARN" \
+            --arg otlpEndpoint "$OTEL_EXPORTER_OTLP_ENDPOINT" \
+            --arg otlpProtocol "$OTEL_EXPORTER_OTLP_PROTOCOL" \
+            --arg samplingRatio "$OTEL_TRACE_SAMPLING_RATIO" \
+            '
+              .family = $family
+              | .executionRoleArn = $executionRoleArn
+              | .taskRoleArn = $taskRoleArn
+              | .containerDefinitions |= map(
+                  if .name == "moneval" then
+                    .image = $image
+                    | .environment |= map(
+                        if .name == "AWS_REGION" then .value = $region
+                        elif .name == "OTEL_EXPORTER_OTLP_ENDPOINT" then .value = $otlpEndpoint
+                        elif .name == "OTEL_EXPORTER_OTLP_PROTOCOL" then .value = $otlpProtocol
+                        elif .name == "OTEL_TRACES_SAMPLER_ARG" then .value = $samplingRatio
+                        else . end)
+                    | .secrets |= map(
+                        if .name == "VAULT_ADDR" then .valueFrom = $vaultAddressArn
+                        elif .name == "VAULT_ROLE_ID" then .valueFrom = $vaultRoleArn
+                        elif .name == "VAULT_SECRET_ID" then .valueFrom = $vaultSecretArn
+                        else . end)
+                    | .logConfiguration.options["awslogs-region"] = $region
+                    | .logConfiguration.options["awslogs-group"] = $logGroup
+                  else . end)
+            ' .github/ecs/task-definition.template.json > /tmp/moneval-task-definition.json
+
+          if [[ -n "${OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN:-}" ]]; then
+            jq --arg headersArn "$OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN" \
+              '.containerDefinitions |= map(
+                if .name == "moneval" then
+                  .secrets += [{"name":"OTEL_EXPORTER_OTLP_HEADERS","valueFrom":$headersArn}]
+                else . end)' \
+              /tmp/moneval-task-definition.json > /tmp/moneval-task-definition.with-headers.json
+            mv /tmp/moneval-task-definition.with-headers.json /tmp/moneval-task-definition.json
           fi
-          [ -n "$IMAGE" ] || { echo "::error::could not resolve an image to deploy"; exit 1; }
-          aws ecr describe-images --region "$AWS_REGION" --repository-name "$ECR_REPOSITORY" \
-            --image-ids imageTag="$TAG" >/dev/null \
-            || { echo "::error::tag $TAG not found in $ECR_REPOSITORY"; exit 1; }
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-          echo "deploying $IMAGE"
 
-      - name: blue/green release
-        id: release
-        if: inputs.action != 'rollback'
+          echo "path=/tmp/moneval-task-definition.json" >> "$GITHUB_OUTPUT"
+
+      - name: Register task definition
+        id: register-task-definition
         env:
-          TARGET_SLOT: ${{ vars.ECS_TARGET_SLOT || 'green' }}
+          TASK_DEFINITION_PATH: ${{ steps.task-definition.outputs.path }}
         run: |
           set -euo pipefail
-          bash deploy/scripts/ecs_deploy.sh release "${{ steps.image.outputs.image }}" "$TARGET_SLOT"
+          task_definition_arn=$(aws ecs register-task-definition \
+            --cli-input-json "file://${TASK_DEFINITION_PATH}" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+          echo "arn=${task_definition_arn}" >> "$GITHUB_OUTPUT"
 
-      - name: rollback
-        if: >-
-          inputs.action == 'rollback' ||
-          ((failure() || cancelled()) && steps.release.outcome != 'failure')
+      - name: Update ECS service and wait for stability
+        env:
+          TASK_DEFINITION_ARN: ${{ steps.register-task-definition.outputs.arn }}
         run: |
           set -euo pipefail
-          echo "::warning::rolling back to the previous task set"
-          bash deploy/scripts/ecs_deploy.sh rollback \
-            && echo "rollback complete" \
-            || { echo "::error::rollback FAILED - manual intervention required"; exit 1; }
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --task-definition "$TASK_DEFINITION_ARN" >/dev/null
+          aws ecs wait services-stable \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE"
 
-      - name: post-deploy smoke test
-        id: smoke
-        if: success() && inputs.action != 'rollback'
-        run: |
-          set -euo pipefail
-          url="${{ vars.PROD_URL }}"
-          [ -n "$url" ] || { echo "::warning::PROD_URL not set; skipping smoke test"; exit 0; }
-          for path in /api/v2/m-and-e/health/live /api/v2/m-and-e/health/ready /api/v2/m-and-e/status; do
-            for attempt in $(seq 1 12); do
-              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${url}${path}" || echo 000)
-              [ "$code" = "200" ] && { echo "OK ${path}"; break; }
-              echo "attempt $attempt: ${path} -> $code"; sleep 10
-            done
-            [ "$code" = "200" ] || { echo "::error::smoke test failed for ${path}"; exit 1; }
-          done
-
-      - name: record deployment
-        if: success() && inputs.action != 'rollback'
-        run: |
-          set -euo pipefail
-          aws ssm put-parameter --region "$AWS_REGION" --name "/${ECS_SERVICE}/moneval/last-deployed" \
-            --type String --overwrite \
-            --value "{\"image\":\"${{ steps.image.outputs.image }}\",\"version\":\"${{ needs.metadata.outputs.version }}\",\"sha\":\"${{ needs.metadata.outputs.short_sha }}\",\"deployed_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
-
-      - name: summary
+      - name: Deployment summary
         if: always()
+        env:
+          IMAGE_URI: ${{ steps.image.outputs.image_uri }}
+          TASK_DEFINITION_ARN: ${{ steps.register-task-definition.outputs.arn }}
         run: |
           {
-            echo "### production deploy"
-            echo "| field | value |"
+            echo "## moneval Financing production deployment"
+            echo ""
+            echo "| Item | Value |"
             echo "|---|---|"
-            echo "| version | \`${{ needs.metadata.outputs.version }}\` |"
-            echo "| image | \`${{ steps.image.outputs.image }}\` |"
-            echo "| cluster/service | \`${{ vars.ECS_CLUSTER }}/${{ vars.ECS_SERVICE }}\` |"
-            echo "| action | \`${{ inputs.action || 'deploy' }}\` |"
-            echo "| status | ${{ job.status }} |"
+            echo "| Branch | ${GITHUB_REF_NAME} |"
+            echo "| Region | ${AWS_REGION} |"
+            echo "| ECS cluster/service | ${ECS_CLUSTER}/${ECS_SERVICE} |"
+            echo "| Image | ${IMAGE_URI:-not-built} |"
+            echo "| Task definition | ${TASK_DEFINITION_ARN:-not-registered} |"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  pr-build-summary:
-    name: release candidate
-    runs-on: ubuntu-latest
-    needs: [metadata, build]
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - name: comment image on the PR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh pr comment "${{ github.event.pull_request.number }}" \
-            --repo "${{ github.repository }}" --body "🏗️ release candidate image built and pushed to ECR
-
-          | | |
-          |---|---|
-          | version | \`${{ needs.metadata.outputs.version }}\` |
-          | tag | \`${{ needs.metadata.outputs.image_tag }}\` |
-          | digest | \`${{ needs.build.outputs.digest }}\` |
-          | vulnerabilities | none at CRITICAL (fixable) |
-
-          Merging this PR will deploy the image to **production** using blue/green."

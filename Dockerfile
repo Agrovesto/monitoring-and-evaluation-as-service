@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
     set -eux; \
     echo "=== RESTORE ==="; \
     dotnet restore \
-      Agrovesto.Backend.InputFinancing.API/Agrovesto.Backend.InputFinancing.API.csproj
+      Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj
 
 ########################################
 # PUBLISH
@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
     set -eux; \
     echo "=== PUBLISH ==="; \
     if dotnet publish \
-      Agrovesto.Backend.InputFinancing.API/Agrovesto.Backend.InputFinancing.API.csproj \
+      Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj \
       -c Release \
       -o /app/publish \
       --no-restore \
@@ -146,4 +146,4 @@ USER $APP_UID
 ########################################
 # START APPLICATION
 ########################################
-ENTRYPOINT ["dotnet", "Agrovesto.Backend.InputFinancing.API.dll"]
+ENTRYPOINT ["dotnet", "Agrovesto.Backend.MonitoringEvaluation.API.dll"]
