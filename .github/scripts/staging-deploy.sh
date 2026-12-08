@@ -177,6 +177,38 @@ wait_for_http() {
   return 1
 }
 
+retire_slot() {
+  local slot="$1"
+  local container="${APP_NAME}-${slot}"
+
+  if ! docker inspect "$container" >/dev/null 2>&1; then
+    log "no container named $container to retire"
+    return 0
+  fi
+
+  log "retiring previous slot $container"
+  docker stop --time 30 "$container" >/dev/null 2>&1 ||
+    log "WARNING: $container did not stop cleanly; forcing removal"
+  docker rm -f "$container" >/dev/null 2>&1 ||
+    log "WARNING: could not remove $container; it may still hold port $(slot_port "$slot")"
+
+  # Logs are deliberately left on the host at
+  # $NOMAOS_STATE_DIR/logs/$APP_NAME/$slot. That path is one per slot, not one
+  # per release, so the next deploy to this slot reuses it rather than
+  # accumulating directories, and the retired release's logs stay readable for
+  # debugging until that slot is next deployed into.
+}
+
+prune_images() {
+  # ECR images are pulled by digest, which leaves them untagged, so every
+  # retired release is a dangling image. Once its container is gone the image
+  # has no referrer, and plain `image prune` (not `prune -a`) reclaims exactly
+  # those while never touching the running slot's image -- in-use images are
+  # not pruned.
+  docker image prune -f >/dev/null 2>&1 ||
+    log "WARNING: docker image prune failed; the host may accumulate images"
+}
+
 ACTIVE=""
 HAD_ACTIVE_STATE=false
 if [[ -r "$ACTIVE_SLOT_FILE" ]]; then
@@ -192,7 +224,6 @@ fi
 
 TARGET="$(other_slot "$ACTIVE")"
 TARGET_PORT="$(slot_port "$TARGET")"
-ACTIVE_CONTAINER="${APP_NAME}-${ACTIVE}"
 TARGET_CONTAINER="${APP_NAME}-${TARGET}"
 
 if [[ "$DEPLOY_MODE" == deploy ]]; then
@@ -345,8 +376,18 @@ UPSTREAM_WRITTEN=false
 rm -f "$UPSTREAM_BACKUP"
 UPSTREAM_BACKUP=""
 log "SUCCESS: $APP_NAME is serving on $TARGET_CONTAINER at port $TARGET_PORT"
-if [[ "$DEPLOY_MODE" == deploy ]]; then
-  log "Previous slot $ACTIVE_CONTAINER remains running for rollback"
-else
-  log "Rollback complete; $ACTIVE_CONTAINER remains running"
-fi
+
+# One slot serving, one slot waiting for the next release -- never two alive.
+# $ACTIVE is safe to drop only now: nginx has been switched to $TARGET, the
+# edge health check passed, and $ACTIVE_SLOT_FILE already names $TARGET, so a
+# rollback would no longer target the retired slot anyway. In rollback mode
+# $ACTIVE is the bad slot just moved off, and is retired by the same path.
+#
+# Cost of this: a release cannot be rolled back to the *immediately* previous
+# slot. Rollback still works in the window that matters -- if the candidate
+# never becomes healthy the deploy dies before cutover and the serving slot was
+# never touched. Past this point the new release is the one to fix.
+retire_slot "$ACTIVE"
+prune_images
+
+log "next release will deploy into the $ACTIVE slot on port $(slot_port "$ACTIVE")"
