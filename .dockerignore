@@ -31,6 +31,10 @@ docs/
 **/appsettings.Local.json
 **/appsettings.Development.json
 **/secrets.json
+# A Google service-account key that is tracked in the shared project. This service
+# never reads it (no GoogleDrive:CredentialsPath is configured, and no csproj lists
+# it as content), so it must not be baked into an image layer either way.
+**/googledrive.json
 **/*.pfx
 **/*.pem
 **/*.key
