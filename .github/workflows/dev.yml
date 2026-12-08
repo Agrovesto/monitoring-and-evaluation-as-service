@@ -50,6 +50,7 @@ jobs:
     outputs:
       short_sha: ${{ steps.meta.outputs.short_sha }}
       version: ${{ steps.meta.outputs.version }}
+      assembly_version: ${{ steps.meta.outputs.assembly_version }}
       image_tag: ${{ steps.meta.outputs.image_tag }}
       branch: ${{ steps.meta.outputs.branch }}
       pr_number: ${{ steps.meta.outputs.pr_number }}
