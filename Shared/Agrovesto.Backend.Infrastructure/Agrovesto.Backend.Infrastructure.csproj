@@ -86,7 +86,7 @@
     <!-- Utilities -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="SendGrid" Version="9.29.3" />
-    <PackageReference Include="SixLabors.ImageSharp" Version="3.2.1" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.11" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="7.1.2" />
   </ItemGroup>
 
@@ -96,6 +96,14 @@
     NuGet was free to resolve an older, vulnerable version; an explicit
     PackageReference raises the floor for the whole solution. Nothing referenced
     these types directly, so this changes versions only, not APIs.
+
+    SixLabors.ImageSharp is deliberately NOT bumped here. It is a direct reference
+    (3.1.11) and does have High advisories, but every patched version in the 3.x
+    line (3.2.0 / 3.2.1) ships a SixLabors_ValidateLicense build target that fails
+    the build with "No Six Labors license found ... Please obtain a license from
+    https://sixlabors.com/pricing/". That is a commercial licensing decision, not
+    something a version bump can fix, so it is left at 3.1.11 and tracked
+    separately.
 
     Versions are the newest patch on the SAME major line the app already targets
     (net8.0). Do not jump these to 9.x/10.x/11.x to "tidy up": that changes the
