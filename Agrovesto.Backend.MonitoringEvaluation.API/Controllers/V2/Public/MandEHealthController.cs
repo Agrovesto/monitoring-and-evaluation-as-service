@@ -181,8 +181,10 @@ public sealed class MandEHealthController(
             return new HealthReport(
                 new Dictionary<string, HealthReportEntry>
                 {
+                    // HealthReportEntry(status, description, duration, exception, data, tags):
+                    // data comes before tags.
                     ["timeout"] = new(HealthStatus.Unhealthy, "Health checks timed out.", ProbeTimeout, ex,
-                        Array.Empty<string>(), new Dictionary<string, object>())
+                        new Dictionary<string, object>(), Array.Empty<string>())
                 },
                 ProbeTimeout);
         }

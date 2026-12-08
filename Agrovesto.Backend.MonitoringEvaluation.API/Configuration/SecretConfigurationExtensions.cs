@@ -25,7 +25,9 @@ public static class SecretConfigurationExtensions
                 continue;
             }
 
-            if (!configuration.HasKey(key))
+            // IConfiguration has no HasKey member; probing the value gives the same
+            // answer (a present-but-empty secret still wins over the base config).
+            if (configuration[key] is null)
             {
                 overlay[key] = value;
             }

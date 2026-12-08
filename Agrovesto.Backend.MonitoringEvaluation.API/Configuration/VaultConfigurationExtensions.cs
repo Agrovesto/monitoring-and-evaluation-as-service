@@ -110,11 +110,14 @@ public static class VaultConfigurationExtensions
             path = path[(mount.Length + 1)..];
         }
 
+        // VaultSharp's V2.ReadSecretAsync has no cancellationToken parameter, so the
+        // 10s budget is enforced by racing the read against Task.Delay instead.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
-        var secret = await client.V1.Secrets.KeyValue.V2
-            .ReadSecretAsync(path, mountPoint: mount, cancellationToken: timeout.Token)
+        var readTask = client.V1.Secrets.KeyValue.V2.ReadSecretAsync(path, mountPoint: mount);
+        var secret = await readTask
+            .WaitAsync(TimeSpan.FromSeconds(10), timeout.Token)
             .ConfigureAwait(false);
 
         var raw = secret?.Data?.Data
@@ -289,7 +292,7 @@ public static class OptionsTracker
                 _lastSuccess = _lastAttempt;
                 _lastError = null;
                 _secretCount = secretCount;
-                MonevalTelemetry.VaultEnabled.RecordSecretCount(secretCount);
+                MonevalTelemetry.RecordSecretCount(secretCount);
             }
             else
             {

@@ -96,8 +96,9 @@ public static class MonevalHost
         });
 
         // ---- Logging: Serilog as the single sink pipeline ---------------------------------
-        builder.Services.Configure<LoggingOptions>(
-            builder.Configuration.GetSection(LoggingOptions.SectionName));
+        // Fully qualified: the AWS SNS package also exposes a LoggingOptions type.
+        builder.Services.Configure<Observability.LoggingOptions>(
+            builder.Configuration.GetSection(Observability.LoggingOptions.SectionName));
         ObservabilityExtensions.ConfigureSerilog(builder, ServiceName, ServiceVersion);
 
         // ---- Observability: OTel traces + metrics, OTLP export -----------------------------

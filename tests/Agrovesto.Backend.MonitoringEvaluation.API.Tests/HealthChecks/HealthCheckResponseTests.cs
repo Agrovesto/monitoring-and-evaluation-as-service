@@ -9,8 +9,9 @@ public sealed class HealthCheckResponseTests
     private static HealthReport Report(HealthStatus status) => new(
         new Dictionary<string, HealthReportEntry>
         {
+            // data (dictionary) comes before tags (string collection)
             ["sql-server"] = new(status, "checked", TimeSpan.FromMilliseconds(3),
-                null, ["database"], new Dictionary<string, object> { ["server"] = "db-1" })
+                null, new Dictionary<string, object> { ["server"] = "db-1" }, ["database"])
         },
         TimeSpan.FromMilliseconds(4));
 

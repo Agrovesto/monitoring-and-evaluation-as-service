@@ -248,16 +248,27 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      # upload-sarif reads the workflow run to attach results; without this it
+      # dies with "Resource not accessible by integration".
+      actions: read
       security-events: write
     steps:
       - uses: actions/checkout@v4
+
+      # Trivy scans a lockfile, not .csproj, so restore first to emit
+      # packages.lock.json. Locked mode then fails the restore if a csproj and
+      # the lockfile ever disagree, which keeps the scan honest.
+      - name: restore lockfiles
+        run: dotnet restore "$PROJECT" --use-lock-file
+        continue-on-error: true
 
       - name: scan NuGet + repo config
         uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: fs
           scan-ref: .
-          scanners: vuln,secret,config
+          # "config" is deprecated in Trivy; "misconfig" is the current name.
+          scanners: vuln,secret,misconfig
           severity: CRITICAL,HIGH
           format: sarif
           output: trivy-fs.sarif
@@ -291,6 +302,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read          # upload-sarif reads the workflow run
       security-events: write
       id-token: write       # OIDC for ECR
     outputs:

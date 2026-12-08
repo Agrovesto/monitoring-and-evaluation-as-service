@@ -79,6 +79,11 @@ public static class MonevalTelemetry
         "s",
         "Seconds since the process started");
 
+    /// <summary>
+    /// Records how many secrets the last Vault read produced. This lives on the
+    /// counter it actually writes to — <see cref="SecretsLoaded"/> — rather than on
+    /// the gauge, which is what the call site used to (incorrectly) ask for.
+    /// </summary>
     public static void RecordSecretCount(int count)
     {
         if (count > 0)

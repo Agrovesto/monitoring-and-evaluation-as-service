@@ -46,6 +46,6 @@ public static class SecretConfigurationBuilderExtensions
         : IConfigurationSource
     {
         public IConfigurationProvider Build(IConfigurationBuilder builder)
-            => new SecretConfigurationProvider(ConfigurationPath.Empty, secrets);
+            => new SecretConfigurationProvider(string.Empty, secrets);
     }
 }
