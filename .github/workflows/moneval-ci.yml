@@ -7,6 +7,8 @@ on:
       - "Agrovesto.Backend.MonitoringEvaluation.API/**"
       - "Shared/**"
       - "tests/**"
+      - "Dockerfile"
+      - ".dockerignore"
       - ".github/workflows/moneval-ci.yml"
   pull_request:
     branches: [devops, master]
@@ -14,6 +16,8 @@ on:
       - "Agrovesto.Backend.MonitoringEvaluation.API/**"
       - "Shared/**"
       - "tests/**"
+      - "Dockerfile"
+      - ".dockerignore"
       - ".github/workflows/moneval-ci.yml"
   workflow_dispatch:
 
@@ -112,9 +116,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image
-        # No --no-cache: the Dockerfile keeps the NuGet package cache in a
-        # BuildKit cache mount and publishes with --no-restore, so a cache hit
-        # plus a stale restore layer leaves packages absent
+      # Both Dockerfiles are built. The service one is what the deploy jobs use.
+      # The root one is a convenience entry point that went to production broken
+      # once (it built a project from another repository), so it is compiled here
+      # rather than trusted.
+      - name: Build image (service Dockerfile)
+        # --pull, because the Dockerfile keeps the NuGet cache in a BuildKit
+        # cache mount and publishes with --no-restore: a cache hit on a stale
+        # restore layer leaves packages absent
         # (NETSDK1064: Package AWSSDK.CloudWatchLogs ... was not found).
         run: docker build --pull -f Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile -t moneval:ci .
+
+      - name: Build image (root Dockerfile)
+        run: docker build --pull -f Dockerfile -t moneval:root-ci .
