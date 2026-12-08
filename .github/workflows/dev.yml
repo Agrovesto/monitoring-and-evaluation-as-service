@@ -30,6 +30,8 @@ permissions:
   contents: read
   pull-requests: write
   checks: write
+  # required for github/codeql-action/upload-sarif in the trivy jobs
+  security-events: write
 
 env:
   DOTNET_VERSION_FILE: global.json
@@ -65,13 +67,19 @@ jobs:
           BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
           PR_NUMBER="${{ github.event.pull_request.number }}"
           BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          # dev builds are dated pre-releases: 0.<date>.<run>-dev.<sha>
+          # Human-readable dev version: 0.<date>.<run>-dev.<sha> (SemVer pre-release).
           VERSION="0.$(date -u +%Y%m%d).${{ github.run_number }}-dev.${SHORT_SHA}"
+          # MSBuild AssemblyVersion/FileVersion only accept
+          # major[.minor[.build[.revision]]]; a SemVer pre-release there is CS7034.
+          # So assembly attributes get the numeric form, the SemVer string stays
+          # for OCI labels and APP_VERSION.
+          ASSEMBLY_VERSION="0.$(date -u +%Y%m%d).${{ github.run_number }}"
           echo "short_sha=$SHORT_SHA"     >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH"           >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER"     >> "$GITHUB_OUTPUT"
           echo "build_time=$BUILD_TIME"   >> "$GITHUB_OUTPUT"
           echo "version=$VERSION"         >> "$GITHUB_OUTPUT"
+          echo "assembly_version=$ASSEMBLY_VERSION" >> "$GITHUB_OUTPUT"
           # mutable tag for humans + immutable tags for rollback safety
           echo "image_tag=dev-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
@@ -113,7 +121,8 @@ jobs:
         run: >-
           dotnet build Nomaos.MonitoringEvaluation.sln
           --configuration Release --no-restore
-          -p:Version=${{ needs.metadata.outputs.version }}
+          -p:Version=${{ needs.metadata.outputs.assembly_version }}
+          -p:InformationalVersion=${{ needs.metadata.outputs.version }}
           -p:SourceRevisionId=${{ needs.metadata.outputs.short_sha }}
 
       - name: test

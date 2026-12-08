@@ -18,6 +18,7 @@ ARG DOTNET_RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim
 # --------------------------------------------------------------------------- #
 FROM ${DOTNET_SDK_IMAGE} AS build
 ARG APP_VERSION=0.0.0-local
+ARG ASSEMBLY_VERSION=
 ARG GIT_SHA=unknown
 
 WORKDIR /src
@@ -39,12 +40,18 @@ RUN --mount=type=cache,target=/root/.nuget/packages \
 COPY Shared/ Shared/
 COPY Agrovesto.Backend.MonitoringEvaluation.API/ Agrovesto.Backend.MonitoringEvaluation.API/
 
+# AssemblyVersion/FileVersion only accept major[.minor[.build[.revision]]], and a
+# SemVer pre-release there is CS7034. dev builds pass "0.<date>.<run>-dev.<sha>",
+# so derive the numeric form and keep the SemVer for InformationalVersion only.
 RUN --mount=type=cache,target=/root/.nuget/packages \
+    set -eu; \
+    assembly_version="${ASSEMBLY_VERSION:-$(printf '%s' "$APP_VERSION" | sed -E 's/^([0-9]+(\.[0-9]+){0,3}).*/\1/')}"; \
+    case "$assembly_version" in *[!0-9.]*|'') assembly_version="0.0.0" ;; esac; \
     dotnet publish Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj \
       --configuration Release \
       --no-restore \
       --output /app/publish \
-      -p:Version=${APP_VERSION} \
+      -p:Version="$assembly_version" \
       -p:InformationalVersion="${APP_VERSION}+${GIT_SHA}" \
       -p:SourceRevisionId=${GIT_SHA} \
       /p:UseAppHost=false
