@@ -109,20 +109,22 @@ ENV DOTNET_RUNNING_IN_CONTAINER=true \
 ########################################
 # NON-ROOT RUNTIME USER
 #
-# This used to rely on an APP_UID variable that is never declared in this file
-# and is not set by the dotnet/aspnet base image. It expanded to an empty
-# string, so the chown below became `chown -R :` and the USER instruction
-# became a bare `USER`: the build failed and no non-root user existed.
-#
-# 1654 is not arbitrary. .github/scripts/staging-deploy.sh chowns the bind
-# mounted log directory to 1654:1654 before starting the container:
+# dotnet/aspnet:*-jammy already ships ENV APP_UID=1654 and creates the matching
+# `app` user and group (groupadd --gid=$APP_UID app && useradd --uid=$APP_UID).
+# So 1654 is not a number we invent here, and it is also the deploy contract:
+# .github/scripts/staging-deploy.sh chowns the bind mounted log directory to
+# 1654:1654 before starting the container,
 #     chown 1654:1654 "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"
 # so the process must run as that uid or Serilog cannot write to /app/logs.
 #
-# Both lookups are guarded because aspnet:*-jammy ALREADY owns gid 1654:
-# an unconditional `groupadd --gid 1654` fails the build with
-# "groupadd: GID '1654' already exists" (exit 4), which is exactly what
-# happened the first time this ran. Reuse what is there, create what is not.
+# We spell the id out numerically in USER rather than reusing $APP_UID so the
+# effective user does not depend on the base image's environment surviving.
+#
+# Both lookups stay guarded: an unconditional `groupadd --gid 1654` fails the
+# build outright, because the gid is already taken --
+#     groupadd: GID '1654' already exists   (exit code 4)
+# which is exactly what CI caught on the first attempt. Reuse what the base
+# image provides, create only what is genuinely missing.
 ########################################
 RUN set -eux; \
     if ! getent group 1654 >/dev/null; then groupadd --gid 1654 appuser; fi; \
