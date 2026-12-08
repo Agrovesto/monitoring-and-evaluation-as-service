@@ -83,12 +83,13 @@ public sealed class VaultConfigurationTests
     [Fact]
     public void MergeSecrets_DoesNotOverrideExistingValues()
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Jwt:Key"] = "from-environment"
-            })
-            .Build();
+        // ConfigurationManager, as the host uses: MergeSecrets must mutate the live
+        // configuration, so a root from ConfigurationBuilder will not do.
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jwt:Key"] = "from-environment"
+        });
 
         configuration.MergeSecrets(new Dictionary<string, string?>
         {
@@ -103,7 +104,7 @@ public sealed class VaultConfigurationTests
     [Fact]
     public void MergeSecrets_AddsEverythingWhenConfigurationIsEmpty()
     {
-        var configuration = new ConfigurationBuilder().Build();
+        var configuration = new ConfigurationManager();
 
         configuration.MergeSecrets(new Dictionary<string, string?>
         {

@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.Memory;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
@@ -15,13 +14,13 @@ public static class SecretConfigurationExtensions
     /// never overwritten: local overrides stay authoritative.
     /// </summary>
     /// <remarks>
-    /// Built on <see cref="IConfigurationRoot"/> rather than the concrete
-    /// ConfigurationManager: a root exposes both the indexer needed to detect existing
-    /// keys and <see cref="IConfigurationRoot.Providers"/> — appending a provider source
-    /// is equivalent to AddInMemoryCollection. That also lets tests pass a root built by
-    /// ConfigurationBuilder.
+    /// Takes ConfigurationManager specifically because merging has to mutate the live
+    /// configuration the host is using: ConfigurationManager is both the built
+    /// configuration and an IConfigurationBuilder, so AddInMemoryCollection appends to
+    /// the same instance. Rebuilding an IConfigurationRoot instead would hand back a new
+    /// object that the caller never sees, and Vault secrets would silently never apply.
     /// </remarks>
-    public static void MergeSecrets(this IConfigurationRoot configuration,
+    public static void MergeSecrets(this ConfigurationManager configuration,
         IEnumerable<KeyValuePair<string, string?>> secrets)
     {
         var overlay = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -46,11 +45,7 @@ public static class SecretConfigurationExtensions
             return;
         }
 
-        // Append a source at the end so the overlay wins over appsettings, matching what
-        // AddInMemoryCollection would do. Providers takes provider *sources*, not
-        // providers, so hand it a source rather than a built configuration.
-        configuration.Providers.Add(new MemoryConfigurationSource { InitialData = overlay });
-        configuration.Reload();
+        configuration.AddInMemoryCollection(overlay);
     }
 
     /// <summary>Returns the first non-empty value for any of the supplied keys.</summary>
