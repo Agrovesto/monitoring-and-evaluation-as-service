@@ -1,0 +1,488 @@
+name: dev
+
+# PR -> dev   : build, unit tests, coverage, SonarQube, Trivy (deps + image), git metadata
+# push -> dev : additionally push the image to ECR
+#
+# Required secrets (repo or org):
+#   SONAR_TOKEN            SonarQube token
+#   AWS_ROLE_TO_ASSUME     IAM role ARN for GitHub OIDC (ECR push + ECS describe)
+# Required vars:
+#   SONAR_HOST_URL          e.g. https://sonar.agrovesto.com
+#   SONAR_PROJECT_KEY       e.g. agrovesto_monitoring-evaluation
+#   AWS_REGION              e.g. eu-west-1
+#   ECR_REPOSITORY          e.g. agrovesto/monitoring-evaluation
+
+on:
+  # `devops` is listed so the pipeline validates itself on its own integration PR;
+  # `dev` is the real gate. Remove `devops` once the branch topology settles.
+  pull_request:
+    branches: [dev, devops]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: dev-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+env:
+  DOTNET_VERSION_FILE: global.json
+  PROJECT: Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj
+  TEST_PROJECT: tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests.csproj
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  NUGET_XMLDOC_MODE: skip
+  ASPNETCORE_ENVIRONMENT: Development
+
+jobs:
+  # ------------------------------------------------------------------ meta --
+  metadata:
+    name: git metadata
+    runs-on: ubuntu-latest
+    outputs:
+      short_sha: ${{ steps.meta.outputs.short_sha }}
+      version: ${{ steps.meta.outputs.version }}
+      assembly_version: ${{ steps.meta.outputs.assembly_version }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      branch: ${{ steps.meta.outputs.branch }}
+      pr_number: ${{ steps.meta.outputs.pr_number }}
+      build_time: ${{ steps.meta.outputs.build_time }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: meta
+        name: derive version metadata
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short=12 HEAD)
+          BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+          PR_NUMBER="${{ github.event.pull_request.number }}"
+          BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          # Human-readable dev version: 0.<date>.<run>-dev.<sha> (SemVer pre-release).
+          VERSION="0.$(date -u +%Y%m%d).${{ github.run_number }}-dev.${SHORT_SHA}"
+          # MSBuild AssemblyVersion/FileVersion require major[.minor[.build[.revision]]
+          # AND every component must be 0-65534, so a yyyymmdd component (20261208)
+          # is out of range and raises CS7034. Use 1.<year>.<monthday>.<run> instead
+          # (2026 and 1208 both fit). The SemVer string stays for labels/APP_VERSION.
+          ASSEMBLY_VERSION="1.$(date -u +%Y).$(date -u +%m%d).${{ github.run_number }}"
+          echo "short_sha=$SHORT_SHA"     >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH"           >> "$GITHUB_OUTPUT"
+          echo "pr_number=$PR_NUMBER"     >> "$GITHUB_OUTPUT"
+          echo "build_time=$BUILD_TIME"   >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION"         >> "$GITHUB_OUTPUT"
+          # Fail fast if a component is out of the 0-65534 range AssemblyVersion allows.
+          for part in $(printf '%s' "$ASSEMBLY_VERSION" | tr '.' ' '); do
+            if [ "$part" -gt 65534 ]; then
+              echo "::error::assembly version component $part exceeds 65534 (CS7034 would follow)"
+              exit 1
+            fi
+          done
+          echo "assembly_version=$ASSEMBLY_VERSION" >> "$GITHUB_OUTPUT"
+          # mutable tag for humans + immutable tags for rollback safety
+          echo "image_tag=dev-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: summary
+        run: |
+          {
+            echo "### git metadata"
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| commit | \`${{ steps.meta.outputs.short_sha }}\` |"
+            echo "| branch | \`${{ steps.meta.outputs.branch }}\` |"
+            echo "| pr | ${{ steps.meta.outputs.pr_number || 'push' }} |"
+            echo "| version | \`${{ steps.meta.outputs.version }}\` |"
+            echo "| image tag | \`${{ steps.meta.outputs.image_tag }}\` |"
+            echo "| built | ${{ steps.meta.outputs.build_time }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # --------------------------------------------------------- build + test --
+  test:
+    name: unit tests + coverage
+    runs-on: ubuntu-latest
+    needs: metadata
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # SonarQube needs full history next job; keep both on 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: ${{ env.DOTNET_VERSION_FILE }}
+          cache: true
+          cache-dependency-path: "**/*.csproj"
+
+      - name: restore
+        run: dotnet restore Nomaos.MonitoringEvaluation.sln
+
+      - name: build
+        run: >-
+          dotnet build Nomaos.MonitoringEvaluation.sln
+          --configuration Release --no-restore
+          -p:Version=${{ needs.metadata.outputs.assembly_version }}
+          -p:InformationalVersion=${{ needs.metadata.outputs.version }}
+          -p:SourceRevisionId=${{ needs.metadata.outputs.short_sha }}
+
+      - name: test
+        run: >-
+          dotnet test ${{ env.TEST_PROJECT }}
+          --configuration Release --no-build
+          --logger "trx;LogFileName=moneval.trx"
+          --logger "console;verbosity=normal"
+          --results-directory ./TestResults
+          --collect "XPlat Code Coverage"
+          -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura,opencover
+
+      - name: upload raw results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-test-results
+          path: |
+            TestResults/**/*.trx
+            TestResults/**/coverage.cobertura.xml
+            TestResults/**/coverage.opencover.xml
+          retention-days: 14
+
+      - name: test report
+        uses: dorny/test-reporter@v1
+        if: always()
+        with:
+          name: moneval unit tests
+          path: TestResults/**/*.trx
+          reporter: dotnet-trx
+          fail-on-error: false
+
+      - name: publish artifacts for downstream jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            TestResults/**/coverage.cobertura.xml
+            TestResults/**/coverage.opencover.xml
+          retention-days: 7
+          if-no-files-found: error
+
+  # ------------------------------------------------------------ sonarqube --
+  sonarqube:
+    name: sonarqube
+    runs-on: ubuntu-latest
+    needs: [metadata, test]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: ${{ env.DOTNET_VERSION_FILE }}
+          cache: true
+          cache-dependency-path: "**/*.csproj"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage
+          path: coverage-raw
+
+      - name: collect coverage reports
+        run: |
+          set -euo pipefail
+          mkdir -p coverage
+          find coverage-raw -name 'coverage.cobertura.xml' -exec cp {} coverage/ \;
+          ls -la coverage
+
+      - name: install sonar scanner
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: restore
+        run: dotnet restore Nomaos.MonitoringEvaluation.sln
+
+      - name: check sonar configuration
+        id: sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SONAR_TOKEN:-}" ] || [ -z "${SONAR_HOST_URL:-}" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### sonarqube skipped"
+              echo "SONAR_TOKEN and/or SONAR_HOST_URL are not configured for this repository,"
+              echo "so analysis cannot run. Add both to enable it."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: begin analysis
+        if: steps.sonar.outputs.enabled == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        run: |
+          set -euo pipefail
+          dotnet sonarscanner begin \
+            /k:"${{ vars.SONAR_PROJECT_KEY }}" \
+            /n:"monitoring-evaluation" \
+            /v:"${{ needs.metadata.outputs.version }}" \
+            /d:sonar.host.url="${SONAR_HOST_URL}" \
+            /d:sonar.token="${SONAR_TOKEN}" \
+            /d:sonar.cs.opencover.reportsPaths="coverage/**/*.opencover.xml" \
+            /d:sonar.coverageReportPaths="coverage/**/*.cobertura.xml" \
+            /d:sonar.coverage.exclusions="**/Migrations/**,**/tests/**,**/*.Designer.cs" \
+            /d:sonar.exclusions="**/Migrations/**,**/tests/**,Shared/**/Migrations/**" \
+            /d:sonar.qualitygate.wait=true
+
+      - name: build for analysis
+        if: steps.sonar.outputs.enabled == 'true'
+        run: >-
+          dotnet build Nomaos.MonitoringEvaluation.sln
+          --configuration Release --no-restore /p:DebugType=portable
+
+      - name: end analysis
+        if: steps.sonar.outputs.enabled == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        run: |
+          dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
+
+  # ------------------------------------------------------------- trivy fs --
+  trivy-dependencies:
+    name: trivy (dependencies)
+    runs-on: ubuntu-latest
+    needs: metadata
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version-file: ${{ env.DOTNET_VERSION_FILE }}
+
+      # Trivy only reads NuGet dependencies from packages.lock.json (it does not
+      # parse .csproj), so the lockfile has to be generated before the scan.
+      # --use-lock-file writes the file without adding RestorePackagesWithLockFile
+      # to the csproj, so the repo stays clean; the scanned graph is the real one.
+      - name: generate NuGet lockfiles
+        run: |
+          dotnet restore "$PROJECT" --use-lock-file
+          dotnet restore "$TEST_PROJECT" --use-lock-file
+          echo "--- lockfiles produced ---"
+          find . -name packages.lock.json -not -path "*/obj/*" | sort
+
+      - name: scan NuGet + repo config
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          # "config" is deprecated in Trivy; "misconfig" is the current name.
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          format: sarif
+          output: trivy-fs.sarif
+          exit-code: "0"        # reported below so the job can decide
+          ignore-unfixed: true
+
+      # GitHub Advanced Security is not enabled on this repository, so code scanning
+      # rejects every upload ("Advanced Security must be enabled ... to use code
+      # scanning"). Summarise the findings in the job log and keep the SARIF as an
+      # artifact instead, which works whether or not GHAS is switched on.
+      - name: summarise findings
+        if: always()
+        run: |
+          if [ ! -f trivy-fs.sarif ]; then
+            echo "no sarif report was produced"
+            exit 0
+          fi
+          python3 scripts/sarif_findings.py trivy-fs.sarif
+
+      - name: publish sarif artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-fs-sarif
+          path: trivy-fs.sarif
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: enforce thresholds
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: CRITICAL
+          format: table
+          exit-code: "1"        # a CRITICAL dependency or leaked secret fails the PR
+          ignore-unfixed: true
+
+  # ---------------------------------------------------------- image build --
+  image:
+    name: image build + trivy
+    runs-on: ubuntu-latest
+    needs: [metadata, test]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write       # OIDC for ECR
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.build.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: set up buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: build locally (not pushed yet)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile
+          push: false
+          load: true
+          tags: |
+            moneval:${{ needs.metadata.outputs.image_tag }}
+            moneval:${{ needs.metadata.outputs.short_sha }}
+          build-args: |
+            APP_VERSION=${{ needs.metadata.outputs.version }}
+            GIT_SHA=${{ needs.metadata.outputs.short_sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: trivy image scan (report all)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: moneval:${{ needs.metadata.outputs.image_tag }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          format: sarif
+          output: trivy-image.sarif
+          exit-code: "0"
+          ignore-unfixed: true
+
+      # No GHAS on this repository, so code scanning rejects every upload
+      # ("Advanced Security must be enabled"). Summarise into the job log and
+      # keep the SARIF as an artifact, exactly as the trivy-dependencies job does.
+      - name: summarise image findings
+        if: always()
+        run: |
+          if [ ! -f trivy-image.sarif ]; then
+            echo "no sarif report was produced"
+            exit 0
+          fi
+          python3 scripts/sarif_findings.py trivy-image.sarif
+
+      - name: publish image sarif artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-image-sarif
+          path: trivy-image.sarif
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: trivy image gate (no fixable CRITICAL ships)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: moneval:${{ needs.metadata.outputs.image_tag }}
+          scanners: vuln
+          severity: CRITICAL
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: configure aws credentials
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          role-session-name: moneval-dev-push
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: login to ecr
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: push image (dev only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        id: push
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          TAG: ${{ needs.metadata.outputs.image_tag }}
+          SHA: ${{ needs.metadata.outputs.short_sha }}
+          VERSION: ${{ needs.metadata.outputs.version }}
+          BUILD_TIME: ${{ needs.metadata.outputs.build_time }}
+        run: |
+          set -euo pipefail
+          : "${REGISTRY:?}" ; : "${REPOSITORY:?}"
+          IMAGE="${REGISTRY}/${REPOSITORY}"
+          for t in "$TAG" "$SHA" "dev-latest"; do
+            docker tag "moneval:${TAG}" "${IMAGE}:${t}"
+          done
+          docker push --all-tags "${IMAGE}" >/dev/null  # pushes every tag we created above
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${TAG}" | cut -d@ -f2)
+          echo "image=${IMAGE}:${TAG}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}"     >> "$GITHUB_OUTPUT"
+          # staging.yml (workflow_run) reads this to know which tag to deploy
+          aws ssm put-parameter --region "${{ vars.AWS_REGION }}" --name "/moneval/dev/last-built-image" \
+            --type String --value "${IMAGE}:${TAG}" --overwrite >/dev/null
+          {
+            echo "### image pushed"
+            echo "- repository: \`${IMAGE}\`"
+            echo "- tags: \`${TAG}\`, \`${SHA}\`, \`dev-latest\`"
+            echo "- version: \`${VERSION}\`"
+            echo "- digest: \`${DIGEST}\`"
+            echo "- built: \`${BUILD_TIME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: build summary (pr)
+        if: github.event_name == 'pull_request'
+        run: |
+          {
+            echo "### image built, not pushed"
+            echo "PR builds never touch ECR. Merge to \`dev\` to publish:"
+            echo "\`\`\`"
+            echo "${{ vars.ECR_REPOSITORY }}:${{ needs.metadata.outputs.image_tag }}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------ required ---
+  # Single status check to require in branch protection.
+  dev-gate:
+    name: dev gate
+    runs-on: ubuntu-latest
+    needs: [metadata, test, sonarqube, trivy-dependencies, image]
+    if: always()
+    steps:
+      - name: fail if any upstream job failed
+        run: |
+          set -euo pipefail
+          echo "test=${{ needs.test.result }}"
+          echo "sonarqube=${{ needs.sonarqube.result }}"
+          echo "trivy-dependencies=${{ needs.trivy-dependencies.result }}"
+          echo "image=${{ needs.image.result }}"
+          for result in \
+            "${{ needs.test.result }}" \
+            "${{ needs.sonarqube.result }}" \
+            "${{ needs.trivy-dependencies.result }}" \
+            "${{ needs.image.result }}"; do
+            [ "$result" = "success" ] || { echo "a required job did not succeed"; exit 1; }
+          done
