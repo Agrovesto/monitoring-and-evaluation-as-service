@@ -113,4 +113,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build image
-        run: docker build -f Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile -t moneval:ci .
+        # No --no-cache: the Dockerfile keeps the NuGet package cache in a
+        # BuildKit cache mount and publishes with --no-restore, so a cache hit
+        # plus a stale restore layer leaves packages absent
+        # (NETSDK1064: Package AWSSDK.CloudWatchLogs ... was not found).
+        run: docker build --pull -f Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile -t moneval:ci .

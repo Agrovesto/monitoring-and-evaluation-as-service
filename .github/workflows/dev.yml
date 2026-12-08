@@ -206,14 +206,31 @@ jobs:
       - name: restore
         run: dotnet restore Nomaos.MonitoringEvaluation.sln
 
-      - name: begin analysis
+      - name: check sonar configuration
+        id: sonar
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
         run: |
           set -euo pipefail
-          : "${SONAR_TOKEN:?SONAR_TOKEN secret is required}"
-          : "${SONAR_HOST_URL:?SONAR_HOST_URL variable is required}"
+          if [ -z "${SONAR_TOKEN:-}" ] || [ -z "${SONAR_HOST_URL:-}" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### sonarqube skipped"
+              echo "SONAR_TOKEN and/or SONAR_HOST_URL are not configured for this repository,"
+              echo "so analysis cannot run. Add both to enable it."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: begin analysis
+        if: steps.sonar.outputs.enabled == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        run: |
+          set -euo pipefail
           dotnet sonarscanner begin \
             /k:"${{ vars.SONAR_PROJECT_KEY }}" \
             /n:"monitoring-evaluation" \
@@ -227,11 +244,13 @@ jobs:
             /d:sonar.qualitygate.wait=true
 
       - name: build for analysis
+        if: steps.sonar.outputs.enabled == 'true'
         run: >-
           dotnet build Nomaos.MonitoringEvaluation.sln
           --configuration Release --no-restore /p:DebugType=portable
 
       - name: end analysis
+        if: steps.sonar.outputs.enabled == 'true'
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
