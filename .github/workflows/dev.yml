@@ -70,16 +70,23 @@ jobs:
           BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           # Human-readable dev version: 0.<date>.<run>-dev.<sha> (SemVer pre-release).
           VERSION="0.$(date -u +%Y%m%d).${{ github.run_number }}-dev.${SHORT_SHA}"
-          # MSBuild AssemblyVersion/FileVersion only accept
-          # major[.minor[.build[.revision]]]; a SemVer pre-release there is CS7034.
-          # So assembly attributes get the numeric form, the SemVer string stays
-          # for OCI labels and APP_VERSION.
-          ASSEMBLY_VERSION="0.$(date -u +%Y%m%d).${{ github.run_number }}"
+          # MSBuild AssemblyVersion/FileVersion require major[.minor[.build[.revision]]
+          # AND every component must be 0-65534, so a yyyymmdd component (20261208)
+          # is out of range and raises CS7034. Use 1.<year>.<monthday>.<run> instead
+          # (2026 and 1208 both fit). The SemVer string stays for labels/APP_VERSION.
+          ASSEMBLY_VERSION="1.$(date -u +%Y).$(date -u +%m%d).${{ github.run_number }}"
           echo "short_sha=$SHORT_SHA"     >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH"           >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER"     >> "$GITHUB_OUTPUT"
           echo "build_time=$BUILD_TIME"   >> "$GITHUB_OUTPUT"
           echo "version=$VERSION"         >> "$GITHUB_OUTPUT"
+          # Fail fast if a component is out of the 0-65534 range AssemblyVersion allows.
+          for part in $(printf '%s' "$ASSEMBLY_VERSION" | tr '.' ' '); do
+            if [ "$part" -gt 65534 ]; then
+              echo "::error::assembly version component $part exceeds 65534 (CS7034 would follow)"
+              exit 1
+            fi
+          done
           echo "assembly_version=$ASSEMBLY_VERSION" >> "$GITHUB_OUTPUT"
           # mutable tag for humans + immutable tags for rollback safety
           echo "image_tag=dev-${SHORT_SHA}" >> "$GITHUB_OUTPUT"

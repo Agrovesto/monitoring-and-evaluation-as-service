@@ -40,13 +40,18 @@ RUN --mount=type=cache,target=/root/.nuget/packages \
 COPY Shared/ Shared/
 COPY Agrovesto.Backend.MonitoringEvaluation.API/ Agrovesto.Backend.MonitoringEvaluation.API/
 
-# AssemblyVersion/FileVersion only accept major[.minor[.build[.revision]]], and a
-# SemVer pre-release there is CS7034. dev builds pass "0.<date>.<run>-dev.<sha>",
-# so derive the numeric form and keep the SemVer for InformationalVersion only.
+# AssemblyVersion/FileVersion accept major[.minor[.build[.revision]]] where each
+# component must be 0-65534. A SemVer pre-release (CS7034) and an out-of-range
+# component both fail, so build the value from a validated numeric prefix and
+# fall back to 0.0.0 if any component is out of range.
 RUN --mount=type=cache,target=/root/.nuget/packages \
     set -eu; \
     assembly_version="${ASSEMBLY_VERSION:-$(printf '%s' "$APP_VERSION" | sed -E 's/^([0-9]+(\.[0-9]+){0,3}).*/\1/')}"; \
     case "$assembly_version" in *[!0-9.]*|'') assembly_version="0.0.0" ;; esac; \
+    for part in $(printf '%s' "$assembly_version" | tr '.' ' '); do \
+      if [ "$part" -gt 65534 ]; then assembly_version="0.0.0"; break; fi; \
+    done; \
+    echo "publishing with AssemblyVersion=$assembly_version InformationalVersion=${APP_VERSION}+${GIT_SHA}"; \
     dotnet publish Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj \
       --configuration Release \
       --no-restore \
