@@ -18,6 +18,8 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Formats.Asn1;
 using System.Globalization;
 using System.Linq;
@@ -62,6 +64,41 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
     public class MandEActivityManager : IMandEActivityManager
     {
+        private static readonly ActivitySource Telemetry =
+            new("Agrovesto.MonitoringEvaluation", "1.0.0");
+
+        private static readonly Meter Metrics = new("Agrovesto.MonitoringEvaluation", "1.0.0");
+
+        private static readonly Counter<long> DatasetsCreated =
+            Metrics.CreateCounter<long>("moneval.datasets.created", "datasets", "Datasets created");
+
+        private static readonly Counter<long> FieldsCreated =
+            Metrics.CreateCounter<long>("moneval.fields.created", "fields", "Dataset fields created");
+
+        private static readonly Counter<long> RecordsCreated =
+            Metrics.CreateCounter<long>("moneval.records.created", "records", "Dataset records created");
+
+        private static readonly Counter<long> RecordsUpdated =
+            Metrics.CreateCounter<long>("moneval.records.updated", "records", "Dataset records updated");
+
+        private static readonly Counter<long> RecordsRejected =
+            Metrics.CreateCounter<long>("moneval.records.rejected", "records", "Records rejected by validation");
+
+        private static readonly Counter<long> FormulaFailures =
+            Metrics.CreateCounter<long>("moneval.formula.failures", "failures", "Formula evaluation failures");
+
+        private static readonly Counter<long> Charts =
+            Metrics.CreateCounter<long>("moneval.charts.created", "charts", "Chart definitions created");
+
+        private static void Tag(Activity? activity, ListQueryParams args)
+        {
+            if (activity is null) return;
+            activity.SetTag("moneval.business_code", args.businessCode);
+            if (!string.IsNullOrWhiteSpace(args.organizationCode))
+            {
+                activity.SetTag("moneval.organization_code", args.organizationCode);
+            }
+        }
         private readonly IFarmerRepository _farmerRepository;
         private readonly IMandERepositories _catalog;
         private readonly IActivityEntryRepository _entries;
@@ -352,6 +389,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<long> CreateDatasetAsync(CreateMandEDatasetDto dto, ListQueryParams args)
         {
+            using var activity = Telemetry.StartActivity("moneval.dataset.create");
             try
             {
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
@@ -384,6 +422,10 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     entry.OwnerId = args.UserId;
                 }
                 await _mandEServiceRepository.AddDataSetAsync(entry);
+
+                activity?.SetTag("moneval.dataset.id", entry.Id);
+                Tag(activity, args);
+                DatasetsCreated.Add(1, new KeyValuePair<string, object?>("owner_type", entry.MandEOwnerType.ToString()));
                 return entry.Id;
             }
             catch (Exception ex)
@@ -456,7 +498,15 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
             if (dto.IsComputed)
             {
-                _formulaEngine.Validate(dto.Formula!, dto.Key, existing);
+                try
+                {
+                    _formulaEngine.Validate(dto.Formula!, dto.Key, existing);
+                }
+                catch (Exception)
+                {
+                    FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "validate"));
+                    throw;
+                }
             }
             if (dto.Order <= 0)
                 dto.Order = 1;
@@ -480,6 +530,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             };
 
              await _mandEServiceRepository.AddFieldAsync(field);
+            FieldsCreated.Add(1, new KeyValuePair<string, object?>("field_type", field.Type));
             return field.Id;
 
         }
@@ -583,12 +634,24 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     .ToList();
 
                 if (missing.Any())
+                {
+                    RecordsRejected.Add(missing.Count);
                     throw new InvalidOperationException($"Missing fields: {string.Join(", ", missing)}");
+                }
 
                 // ✅ Compute derived fields
                 foreach (var field in fields.Where(f => f.IsComputed))
                 {
-                    var value = _formulaEngine.Evaluate(field.Formula!, numericData);
+                    decimal value;
+                    try
+                    {
+                        value = _formulaEngine.Evaluate(field.Formula!, numericData);
+                    }
+                    catch (Exception)
+                    {
+                        FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "evaluate"));
+                        throw;
+                    }
 
                     inputData[field.Key] = value;
                     numericData[field.Key] = value; // 👈 allow chained formulas
@@ -607,6 +670,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
                 await _mandEServiceRepository.AddRecordAsync(record);
 
+                RecordsCreated.Add(1, new KeyValuePair<string, object?>("dataset_id", datasetId));
                 return record.Id;
             }
             catch (Exception ex)
@@ -708,6 +772,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 record.UpdatedByUserId = args.UserId;
 
                 await _mandEServiceRepository.UpdateRecordAsync(record);
+                RecordsUpdated.Add(1, new KeyValuePair<string, object?>("dataset_id", record.MandEDatasetId));
             }
             catch (Exception ex)
             {
@@ -765,6 +830,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             };
 
             await _mandEServiceRepository.AddChartAsync(chart);
+            Charts.Add(1, new KeyValuePair<string, object?>("chart_type", chart.ChartType));
             return chart.Id;
         }
 

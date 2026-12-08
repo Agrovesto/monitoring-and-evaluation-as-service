@@ -1,0 +1,58 @@
+using Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.HealthChecks;
+
+/// <summary>Response shaping shared by all probe surfaces.</summary>
+public sealed class HealthCheckResponseTests
+{
+    private static HealthReport Report(HealthStatus status) => new(
+        new Dictionary<string, HealthReportEntry>
+        {
+            ["sql-server"] = new(status, "checked", TimeSpan.FromMilliseconds(3),
+                null, ["database"], new Dictionary<string, object> { ["server"] = "db-1" })
+        },
+        TimeSpan.FromMilliseconds(4));
+
+    [Theory]
+    [InlineData(HealthStatus.Healthy, 200)]
+    [InlineData(HealthStatus.Degraded, 200)]
+    [InlineData(HealthStatus.Unhealthy, 503)]
+    public void StatusCodeFor_MapsHealthStatus(HealthStatus status, int expected)
+    {
+        Assert.Equal(expected, HealthCheckEndpoint.StatusCodeFor(status));
+    }
+
+    [Fact]
+    public void Build_IncludesServiceIdentityUptimeAndChecks()
+    {
+        var payload = HealthCheckEndpoint.Build(Report(HealthStatus.Healthy),
+            "monitoring-evaluation", "1.0.0");
+        var json = System.Text.Json.JsonSerializer.Serialize(payload);
+
+        Assert.Contains("monitoring-evaluation", json);
+        Assert.Contains("uptime_seconds", json);
+        Assert.Contains("sql-server", json);
+        Assert.Contains("database", json);
+    }
+
+    [Fact]
+    public void BuildSummary_OmitsChecksWhenNotRequested()
+    {
+        var summary = HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Healthy),
+            "monitoring-evaluation", "1.0.0", includeChecks: false);
+
+        Assert.Equal("Healthy", summary["status"]);
+        Assert.False(summary.ContainsKey("checks"));
+    }
+
+    [Fact]
+    public void BuildSummary_IncludesChecksWhenRequested()
+    {
+        var summary = HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Degraded),
+            "monitoring-evaluation", "1.0.0", includeChecks: true);
+
+        var checks = Assert.IsType<Dictionary<string, object>>(summary["checks"]);
+        Assert.True(checks.ContainsKey("sql-server"));
+    }
+}
