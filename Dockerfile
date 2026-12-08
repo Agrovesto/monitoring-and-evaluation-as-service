@@ -2,8 +2,20 @@
 
 ########################################
 # STAGE 1 — BUILD
+#
+# The SDK tag must match global.json exactly. global.json pins 8.0.423 with
+# "rollForward": "disable", which means ANY other SDK present is an outright
+# failure -- it is not a minimum, it is the only accepted value. This tag used
+# to read 8.0.425-jammy, so the first thing the build did was die with:
+#
+#   Requested SDK version: 8.0.423
+#   Installed SDKs: 8.0.425 [/usr/share/dotnet/sdk]
+#
+# .github/workflows/dev.yml (DOTNET_SDK_VERSION) and the API README already
+# pin 8.0.423, so the image was the only thing out of step. Bump all four
+# together, or not at all.
 ########################################
-FROM mcr.microsoft.com/dotnet/sdk:8.0.425-jammy AS build
+FROM mcr.microsoft.com/dotnet/sdk:8.0.423-jammy AS build
 
 WORKDIR /src
 
