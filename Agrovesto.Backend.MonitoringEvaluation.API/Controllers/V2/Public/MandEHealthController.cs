@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using OpenTelemetry.Metrics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Controllers.V2.Public;
 

@@ -39,5 +39,7 @@ public sealed class LatencyAwareTraceIdRatioSampler : Sampler
         return decision;
     }
 
-    public override string Description => "LatencyAwareTraceIdRatio";
+    // Sampler.Description is not virtual in OpenTelemetry 1.20, so this must not be
+    // an override. It still shows up when a sampler is inspected while debugging.
+    public string Description => "LatencyAwareTraceIdRatio";
 }
