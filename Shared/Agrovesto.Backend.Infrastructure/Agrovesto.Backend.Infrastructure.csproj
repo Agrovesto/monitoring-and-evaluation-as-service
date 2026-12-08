@@ -86,8 +86,41 @@
     <!-- Utilities -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="SendGrid" Version="9.29.3" />
-    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.11" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.2.1" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="7.1.2" />
+  </ItemGroup>
+
+  <!--
+    Transitive dependencies pinned forward to clear High-severity NuGet advisories
+    flagged by the Dependency Check job. Every one of these arrives indirectly, so
+    NuGet was free to resolve an older, vulnerable version; an explicit
+    PackageReference raises the floor for the whole solution. Nothing referenced
+    these types directly, so this changes versions only, not APIs.
+
+    Versions are the newest patch on the SAME major line the app already targets
+    (net8.0). Do not jump these to 9.x/10.x/11.x to "tidy up": that changes the
+    API surface and is a separate, deliberate upgrade.
+
+      Npgsql 8.0.0                          -> 8.0.9    CVE-2024-32655 (SQL injection)
+      Microsoft.Extensions.Caching.Memory
+       8.0.0                                -> 8.0.1    CVE-2024-43483
+      System.Text.Json 8.0.0                -> 8.0.6    CVE-2024-30105
+      System.Security.Cryptography.Pkcs
+       8.0.1                                -> 8.0.2    CVE-2026-84008
+      System.Security.Cryptography.Xml
+       8.0.2                                -> 8.0.5    CVE-2026-33116
+      System.Formats.Asn1 5.0.0             -> 8.0.2    CVE-2024-38095
+      System.Text.RegularExpressions
+       4.3.0                                -> 4.3.1    CVE-2019-0820
+  -->
+  <ItemGroup Label="Security pins (transitive)">
+    <PackageReference Include="Npgsql" Version="8.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="8.0.1" />
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="8.0.5" />
+    <PackageReference Include="System.Formats.Asn1" Version="8.0.2" />
+    <PackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
   </ItemGroup>
 
   <ItemGroup>

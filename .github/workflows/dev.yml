@@ -163,7 +163,9 @@ jobs:
             fi
 
             echo "No High/Critical NuGet findings detected."
-        continue-on-error: true
+        # Deliberately NOT continue-on-error. The step exits 1 on High/Critical
+        # findings, and swallowing that turned every result into a green tick --
+        # the gate has to be able to fail the job to mean anything.
 
   # =========================================================================
   # PR: Tests + Coverage + SonarQube SAST
