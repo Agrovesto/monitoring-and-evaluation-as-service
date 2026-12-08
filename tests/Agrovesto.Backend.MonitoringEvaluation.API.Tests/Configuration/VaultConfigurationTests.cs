@@ -257,10 +257,12 @@ public sealed class VaultConfigurationTests
         });
 
         provider.Load();
-        Assert.Equal("v1", provider.Get("Jwt:Key"));
+        Assert.True(provider.TryGet("Jwt:Key", out var before));
+        Assert.Equal("v1", before);
 
         provider.Replace(new Dictionary<string, string?> { ["Jwt:Key"] = "v2" });
 
-        Assert.Equal("v2", provider.Get("Jwt:Key"));
+        Assert.True(provider.TryGet("Jwt:Key", out var after));
+        Assert.Equal("v2", after);
     }
 }

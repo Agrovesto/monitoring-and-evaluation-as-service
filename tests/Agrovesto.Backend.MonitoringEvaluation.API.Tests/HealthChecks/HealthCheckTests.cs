@@ -1,6 +1,7 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;

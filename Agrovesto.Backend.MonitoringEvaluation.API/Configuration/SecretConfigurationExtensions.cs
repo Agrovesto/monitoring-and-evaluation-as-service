@@ -13,7 +13,12 @@ public static class SecretConfigurationExtensions
     /// Merges flattened secret values into <paramref name="configuration"/>. Existing keys are
     /// never overwritten: local overrides stay authoritative.
     /// </summary>
-    public static void MergeSecrets(this ConfigurationManager configuration,
+    /// <remarks>
+    /// Takes <see cref="IConfigurationBuilder"/> — not the concrete ConfigurationManager —
+    /// because the only members used are the indexer and AddInMemoryCollection. That also
+    /// lets tests pass a root built by ConfigurationBuilder.
+    /// </remarks>
+    public static void MergeSecrets(this IConfigurationBuilder configuration,
         IEnumerable<KeyValuePair<string, string?>> secrets)
     {
         var overlay = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);

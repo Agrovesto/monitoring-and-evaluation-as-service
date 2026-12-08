@@ -40,8 +40,10 @@ public sealed class HealthCheckResponseTests
     [Fact]
     public void BuildSummary_OmitsChecksWhenNotRequested()
     {
-        var summary = HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Healthy),
-            "monitoring-evaluation", "1.0.0", includeChecks: false);
+        // BuildSummary returns object; the tests need the concrete dictionary.
+        var summary = Assert.IsType<Dictionary<string, object?>>(
+            HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Healthy),
+                "monitoring-evaluation", "1.0.0", includeChecks: false));
 
         Assert.Equal("Healthy", summary["status"]);
         Assert.False(summary.ContainsKey("checks"));
@@ -50,8 +52,9 @@ public sealed class HealthCheckResponseTests
     [Fact]
     public void BuildSummary_IncludesChecksWhenRequested()
     {
-        var summary = HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Degraded),
-            "monitoring-evaluation", "1.0.0", includeChecks: true);
+        var summary = Assert.IsType<Dictionary<string, object?>>(
+            HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Degraded),
+                "monitoring-evaluation", "1.0.0", includeChecks: true));
 
         var checks = Assert.IsType<Dictionary<string, object>>(summary["checks"]);
         Assert.True(checks.ContainsKey("sql-server"));
