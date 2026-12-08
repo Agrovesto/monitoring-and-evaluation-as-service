@@ -21,7 +21,11 @@ env:
   AWS_REGION: eu-west-1
   ECR_REPOSITORY: agrovesto-dev-moneval
   APP_NAME: moneval-api
-  DOTNET_VERSION: 8.0.x
+  # global.json sets "rollForward": "disable", so this is the ONLY SDK any
+  # dotnet command will accept -- it is not a minimum. A floating 8.0.x here
+  # resolved to the newest 8.0 patch on the runner (8.0.428) while global.json
+  # demanded 8.0.423, so every job died on its first dotnet invocation with
+  # "A compatible .NET SDK was not found". Keep this equal to global.json.
   DOTNET_SDK_VERSION: 8.0.423
   SOLUTION_PATH: Nomaos.MonitoringEvaluation.sln
   TEST_PROJECT: tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests.csproj
@@ -97,7 +101,7 @@ jobs:
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
 
       - name: Restore
         run: dotnet restore "${{ env.SOLUTION_PATH }}"
@@ -192,7 +196,7 @@ jobs:
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
 
       - uses: actions/setup-java@v4
         with:
