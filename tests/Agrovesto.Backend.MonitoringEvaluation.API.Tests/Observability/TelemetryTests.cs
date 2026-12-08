@@ -97,18 +97,19 @@ public sealed class TelemetryTests
     {
         var measurements = new List<(string Name, double Value)>();
         using var listener = new System.Diagnostics.Metrics.MeterListener();
-        listener.InstrumentPublished = (instrument, meterListener) =>
-        {
-            if (instrument.Meter.Name == MonevalTelemetry.MeterName)
-            {
-                meterListener.EnableMeasurementEvents(instrument);
-            }
-        };
         listener.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
             measurements.Add((instrument.Name, value)));
         listener.SetMeasurementEventCallback<double>((instrument, value, _, _) =>
             measurements.Add((instrument.Name, value)));
         listener.Start();
+
+        // InstrumentPublished only fires for instruments created after the listener
+        // starts. These instruments are static, so whichever test touches them first
+        // in this process creates them; enabling them explicitly keeps this test
+        // independent of that ordering.
+        listener.EnableMeasurementEvents(MonevalTelemetry.DatasetsCreated);
+        listener.EnableMeasurementEvents(MonevalTelemetry.RecordsCreated);
+        listener.EnableMeasurementEvents(MonevalTelemetry.FormulaEvaluationMilliseconds);
 
         MonevalTelemetry.DatasetsCreated.Add(1);
         MonevalTelemetry.RecordsCreated.Add(3);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using Agrovesto.Backend.Core.Diagnostics;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 
@@ -8,87 +9,62 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 /// instruments. Names match the OpenTelemetry semantic conventions
 /// (<c>&lt;namespace&gt;.&lt;component&gt;</c>) so backends group them automatically.
 /// </summary>
+/// <remarks>
+/// The instruments themselves live in <see cref="MonevalMeters"/>, which the
+/// managers can reach; this type re-exposes them under the API's names and adds
+/// the lifecycle gauges owned by <see cref="StartupTracker"/>.
+/// </remarks>
 public static class MonevalTelemetry
 {
     public const string ServiceName = "monitoring-evaluation";
-    public const string ActivitySourceName = "Agrovesto.MonitoringEvaluation";
-    public const string MeterName = "Agrovesto.MonitoringEvaluation";
+    public const string ActivitySourceName = MonevalMeters.ActivitySourceName;
+    public const string MeterName = MonevalMeters.MeterName;
 
-    public static readonly ActivitySource ActivitySource = new(ActivitySourceName, "1.0.0");
-    public static readonly Meter Meter = new(MeterName, "1.0.0");
+    public static readonly ActivitySource ActivitySource = MonevalMeters.ActivitySource;
+    public static readonly Meter Meter = MonevalMeters.Meter;
 
     // ---- Datasets -------------------------------------------------------------------
-    public static readonly Counter<long> DatasetsCreated =
-        Meter.CreateCounter<long>("moneval.datasets.created", "datasets", "Datasets created");
+    public static readonly Counter<long> DatasetsCreated = MonevalMeters.DatasetsCreated;
+    public static readonly Counter<long> FieldsCreated = MonevalMeters.FieldsCreated;
+    public static readonly Counter<long> RecordsCreated = MonevalMeters.RecordsCreated;
+    public static readonly Counter<long> RecordsUpdated = MonevalMeters.RecordsUpdated;
+    public static readonly Counter<long> RecordsRejected = MonevalMeters.RecordsRejected;
 
-    public static readonly Counter<long> FieldsCreated =
-        Meter.CreateCounter<long>("moneval.fields.created", "fields", "Dataset fields created");
-
-    public static readonly Counter<long> RecordsCreated =
-        Meter.CreateCounter<long>("moneval.records.created", "records", "Dataset records created");
-
-    public static readonly Counter<long> RecordsUpdated =
-        Meter.CreateCounter<long>("moneval.records.updated", "records", "Dataset records updated");
-
-    public static readonly Counter<long> RecordsRejected =
-        Meter.CreateCounter<long>("moneval.records.rejected", "records",
-            "Dataset records rejected by validation");
-
-    public static readonly Counter<long> FormulaEvaluations =
-        Meter.CreateCounter<long>("moneval.formula.evaluations", "evaluations",
-            "Formula evaluations performed");
-
-    public static readonly Counter<long> FormulaFailures =
-        Meter.CreateCounter<long>("moneval.formula.failures", "failures", "Formula evaluation failures");
+    // ---- Formulas -------------------------------------------------------------------
+    public static readonly Counter<long> FormulaEvaluations = MonevalMeters.FormulaEvaluations;
+    public static readonly Counter<long> FormulaFailures = MonevalMeters.FormulaFailures;
 
     public static readonly Histogram<double> FormulaEvaluationMilliseconds =
-        Meter.CreateHistogram<double>("moneval.formula.evaluation.duration", "ms",
-            "Time spent evaluating a formula");
+        MonevalMeters.FormulaEvaluationMilliseconds;
 
-    public static readonly Counter<long> ChartsCreated =
-        Meter.CreateCounter<long>("moneval.charts.created", "charts", "Chart definitions created");
+    public static readonly Histogram<double> OperationMilliseconds = MonevalMeters.OperationMilliseconds;
 
-    public static readonly Histogram<double> OperationMilliseconds =
-        Meter.CreateHistogram<double>("moneval.operation.duration", "ms",
-            "Duration of manager-level operations");
+    // ---- Charts ---------------------------------------------------------------------
+    public static readonly Counter<long> ChartsCreated = MonevalMeters.ChartsCreated;
 
     // ---- Host / secrets --------------------------------------------------------------
-    public static readonly UpDownCounter<long> VaultEnabled =
-        Meter.CreateUpDownCounter<long>("moneval.vault.enabled", "state",
-            "1 when Vault loading is enabled");
-
-    public static readonly Counter<long> SecretsLoaded =
-        Meter.CreateCounter<long>("moneval.vault.secrets.loaded", "secrets",
-            "Secrets merged into configuration from Vault");
-
-    public static readonly ObservableGauge<int> StartupState = Meter.CreateObservableGauge(
-        "moneval.startup.state",
-        () => StartupTracker.Current switch
-        {
-            StartupTracker.State.Starting => 0,
-            StartupTracker.State.Ready => 1,
-            StartupTracker.State.Failed => 2,
-            _ => 3
-        },
-        "state",
-        "Startup state: 0 starting, 1 ready, 2 failed, 3 shutting down");
-
-    public static readonly ObservableGauge<double> UptimeSeconds = Meter.CreateObservableGauge(
-        "moneval.uptime",
-        () => (DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds,
-        "s",
-        "Seconds since the process started");
+    public static readonly UpDownCounter<long> VaultEnabled = MonevalMeters.VaultEnabled;
+    public static readonly Counter<long> SecretsLoaded = MonevalMeters.SecretsLoaded;
 
     /// <summary>
-    /// Records how many secrets the last Vault read produced. This lives on the
-    /// counter it actually writes to — <see cref="SecretsLoaded"/> — rather than on
-    /// the gauge, which is what the call site used to (incorrectly) ask for.
+    /// The lifecycle gauges read <see cref="StartupTracker"/>, which lives here, so
+    /// the host does not have to wire them up by hand.
     /// </summary>
-    public static void RecordSecretCount(int count)
-    {
-        if (count > 0)
-        {
-            SecretsLoaded.Add(count);
-        }
-    }
+    private static readonly (ObservableGauge<int> StartupState, ObservableGauge<double> UptimeSeconds)
+        LifecycleGauges = MonevalMeters.RegisterLifecycleGauges(
+            () => StartupTracker.Current switch
+            {
+                StartupTracker.State.Starting => 0,
+                StartupTracker.State.Ready => 1,
+                StartupTracker.State.Failed => 2,
+                _ => 3
+            },
+            () => (DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds);
+
+    public static readonly ObservableGauge<int> StartupState = LifecycleGauges.StartupState;
+
+    public static readonly ObservableGauge<double> UptimeSeconds = LifecycleGauges.UptimeSeconds;
+
+    /// <summary>Records how many secrets the last Vault read produced.</summary>
+    public static void RecordSecretCount(int count) => MonevalMeters.RecordSecretCount(count);
 }

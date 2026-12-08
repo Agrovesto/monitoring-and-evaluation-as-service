@@ -14,6 +14,7 @@ using DocumentFormat.OpenXml.Wordprocessing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Agrovesto.Backend.Core.Diagnostics;
 
 using System;
 using System.Collections.Generic;
@@ -64,31 +65,10 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
     public class MandEActivityManager : IMandEActivityManager
     {
-        private static readonly ActivitySource Telemetry =
-            new("Agrovesto.MonitoringEvaluation", "1.0.0");
-
-        private static readonly Meter Metrics = new("Agrovesto.MonitoringEvaluation", "1.0.0");
-
-        private static readonly Counter<long> DatasetsCreated =
-            Metrics.CreateCounter<long>("moneval.datasets.created", "datasets", "Datasets created");
-
-        private static readonly Counter<long> FieldsCreated =
-            Metrics.CreateCounter<long>("moneval.fields.created", "fields", "Dataset fields created");
-
-        private static readonly Counter<long> RecordsCreated =
-            Metrics.CreateCounter<long>("moneval.records.created", "records", "Dataset records created");
-
-        private static readonly Counter<long> RecordsUpdated =
-            Metrics.CreateCounter<long>("moneval.records.updated", "records", "Dataset records updated");
-
-        private static readonly Counter<long> RecordsRejected =
-            Metrics.CreateCounter<long>("moneval.records.rejected", "records", "Records rejected by validation");
-
-        private static readonly Counter<long> FormulaFailures =
-            Metrics.CreateCounter<long>("moneval.formula.failures", "failures", "Formula evaluation failures");
-
-        private static readonly Counter<long> Charts =
-            Metrics.CreateCounter<long>("moneval.charts.created", "charts", "Chart definitions created");
+        // The service's activity source and instruments live in one place,
+        // MonevalMeters. A second Meter with the same name published duplicate
+        // instruments under the same names, so consumers saw each series twice.
+        private static readonly ActivitySource Telemetry = MonevalMeters.ActivitySource;
 
         private static void Tag(Activity? activity, ListQueryParams args)
         {
@@ -427,7 +407,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
                 activity?.SetTag("moneval.dataset.id", entry.Id);
                 Tag(activity, args);
-                DatasetsCreated.Add(1, new KeyValuePair<string, object?>("owner_type", entry.MandEOwnerType.ToString()));
+                MonevalMeters.DatasetsCreated.Add(1, new KeyValuePair<string, object?>("owner_type", entry.MandEOwnerType.ToString()));
                 return entry.Id;
             }
             catch (Exception ex)
@@ -519,7 +499,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 }
                 catch (Exception)
                 {
-                    FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "validate"));
+                    MonevalMeters.FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "validate"));
                     throw;
                 }
             }
@@ -545,7 +525,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             };
 
              await _mandEServiceRepository.AddFieldAsync(field);
-            FieldsCreated.Add(1, new KeyValuePair<string, object?>("field_type", field.Type));
+            MonevalMeters.FieldsCreated.Add(1, new KeyValuePair<string, object?>("field_type", field.Type));
             return field.Id;
 
         }
@@ -662,7 +642,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
                 if (missing.Any())
                 {
-                    RecordsRejected.Add(missing.Count);
+                    MonevalMeters.RecordsRejected.Add(missing.Count);
                     throw new InvalidOperationException($"Missing fields: {string.Join(", ", missing)}");
                 }
 
@@ -676,7 +656,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     }
                     catch (Exception)
                     {
-                        FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "evaluate"));
+                        MonevalMeters.FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "evaluate"));
                         throw;
                     }
 
@@ -697,7 +677,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
                 await _mandEServiceRepository.AddRecordAsync(record);
 
-                RecordsCreated.Add(1, new KeyValuePair<string, object?>("dataset_id", datasetId));
+                MonevalMeters.RecordsCreated.Add(1, new KeyValuePair<string, object?>("dataset_id", datasetId));
                 return record.Id;
             }
             catch (Exception ex)
@@ -819,7 +799,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 record.UpdatedByUserId = args.UserId;
 
                 await _mandEServiceRepository.UpdateRecordAsync(record);
-                RecordsUpdated.Add(1, new KeyValuePair<string, object?>("dataset_id", record.MandEDatasetId));
+                MonevalMeters.RecordsUpdated.Add(1, new KeyValuePair<string, object?>("dataset_id", record.MandEDatasetId));
             }
             catch (Exception ex)
             {
@@ -907,7 +887,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             };
 
             await _mandEServiceRepository.AddChartAsync(chart);
-            Charts.Add(1, new KeyValuePair<string, object?>("chart_type", chart.ChartType));
+            MonevalMeters.ChartsCreated.Add(1, new KeyValuePair<string, object?>("chart_type", chart.ChartType));
             return chart.Id;
         }
 
