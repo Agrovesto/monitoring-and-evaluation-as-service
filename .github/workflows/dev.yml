@@ -1,8 +1,13 @@
 name: Dev - Scan, Test, Build & Push
 
+# devops is the integration branch this repository actually merges into, but
+# nothing used to watch it: this workflow only fired for `dev`, and staging.yml
+# exists only ON devops (so it cannot be dispatched from master either). The
+# result was that PRs into devops ran no CI at all. Adding it here means the
+# scan/test/image jobs now run for those PRs; the ECR push job stays dev-only.
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, devops]
   push:
     branches: [dev]
 
