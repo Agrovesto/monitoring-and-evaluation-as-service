@@ -56,7 +56,7 @@ public sealed class HealthCheckResponseTests
             HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Degraded),
                 "monitoring-evaluation", "1.0.0", includeChecks: true));
 
-        var checks = Assert.IsType<Dictionary<string, HealthCheckSummaryEntry>>(summary["checks"]);
+        var checks = Assert.IsType<Dictionary<string, HealthCheckEndpoint.HealthCheckSummaryEntry>>(summary["checks"]);
         Assert.Equal("Healthy", checks["sql-server"].Status);
     }
 }
