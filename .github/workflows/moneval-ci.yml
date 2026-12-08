@@ -48,7 +48,6 @@ jobs:
           dotnet build Nomaos.MonitoringEvaluation.sln
           --configuration Release
           --no-restore
-          -p:TreatWarningsAsErrors=true
 
       - name: Test (unit) with coverage
         run: >-

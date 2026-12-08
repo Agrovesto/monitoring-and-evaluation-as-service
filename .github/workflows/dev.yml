@@ -13,8 +13,10 @@ name: dev
 #   ECR_REPOSITORY          e.g. agrovesto/monitoring-evaluation
 
 on:
+  # `devops` is listed so the pipeline validates itself on its own integration PR;
+  # `dev` is the real gate. Remove `devops` once the branch topology settles.
   pull_request:
-    branches: [dev]
+    branches: [dev, devops]
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [dev]
