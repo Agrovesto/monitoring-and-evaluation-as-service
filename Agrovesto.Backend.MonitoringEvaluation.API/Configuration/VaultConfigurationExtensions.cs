@@ -38,7 +38,9 @@ public static class VaultConfigurationExtensions
 
         if (!options.Enabled)
         {
-            MonevalTelemetry.VaultEnabled.Add(1,
+            // moneval.vault.enabled is documented as "1 when Vault loading is enabled",
+            // so the disabled path records 0, not 1.
+            MonevalTelemetry.VaultEnabled.Add(0,
                 new KeyValuePair<string, object?>("vault.path", "disabled"));
             return options;
         }
@@ -51,6 +53,9 @@ public static class VaultConfigurationExtensions
                 "Set VAULT_ADDR / VAULT_ROLE_ID / VAULT_SECRET_ID (or Vault:Uri, Vault:SecretPath) " +
                 "or disable Vault:Enabled.");
         }
+
+        MonevalTelemetry.VaultEnabled.Add(1,
+            new KeyValuePair<string, object?>("vault.path", options.SecretPath));
 
         var started = System.Diagnostics.Stopwatch.StartNew();
         try
@@ -138,7 +143,9 @@ public static class VaultConfigurationExtensions
 /// </summary>
 public static class ConfigurationFlattener
 {
-    public static Dictionary<string, string?> Flatten(IReadOnlyDictionary<string, object> source)
+    // VaultSharp's kv/v2 payload is an IDictionary<string, object>, not the readonly
+    // interface, so accept the broadest shape callers actually have.
+    public static Dictionary<string, string?> Flatten(IEnumerable<KeyValuePair<string, object>> source)
     {
         var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in source)
@@ -155,6 +162,15 @@ public static class ConfigurationFlattener
         {
             case null:
                 result[prefix] = null;
+                break;
+            // VaultSharp hands nested objects back as IDictionary, not the readonly
+            // interface, so match both or nested secrets flatten to a type name.
+            case IDictionary<string, object> mutable:
+                foreach (var pair in mutable)
+                {
+                    FlattenValue($"{prefix}:{pair.Key}", pair.Value, result);
+                }
+
                 break;
             case IReadOnlyDictionary<string, object> dictionary:
                 foreach (var pair in dictionary)

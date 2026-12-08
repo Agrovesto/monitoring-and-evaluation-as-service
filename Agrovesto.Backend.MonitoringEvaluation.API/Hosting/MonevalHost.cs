@@ -114,7 +114,7 @@ public static class MonevalHost
         builder.Services.AddDbContext<DataContext>(options =>
             options.UseSqlServer(connectionString, sqlOptions =>
             {
-                sqlOptions.MigrationsAssembly(typeof(BaseController).Assembly.GetName().Name);
+                sqlOptions.MigrationsAssembly(typeof(Agrovesto.Backend.API.Controllers.BaseController).Assembly.GetName().Name);
                 sqlOptions.UseNetTopologySuite();
             }));
 
@@ -177,8 +177,10 @@ public static class MonevalHost
             awsOptions.Region = RegionEndpoint.GetBySystemName(regionName);
         }
 
-        // Credentials must come from the runtime environment (instance role / IRSA), never config.
-        if (string.IsNullOrWhiteSpace(awsOptions.AccessKey) && string.IsNullOrWhiteSpace(awsOptions.SecretKey))
+        // Credentials must come from the runtime environment (instance role / IRSA), never
+        // config. AWSOptions exposes no AccessKey/SecretKey, so the presence of a
+        // configured Credentials object is the only signal we can honour.
+        if (awsOptions.Credentials is null)
         {
             awsOptions.Credentials = new Amazon.Runtime.InstanceProfileAWSCredentials();
         }
@@ -192,7 +194,7 @@ public static class MonevalHost
 
         // ---- MVC + Swagger -------------------------------------------------------------
         builder.Services.AddControllers()
-            .AddApplicationPart(typeof(BaseController).Assembly)
+            .AddApplicationPart(typeof(Agrovesto.Backend.API.Controllers.BaseController).Assembly)
             .ConfigureApplicationPartManager(manager =>
                 manager.FeatureProviders.Add(new MonevalControllerFeatureProvider()))
             .AddMvcOptions(options =>
