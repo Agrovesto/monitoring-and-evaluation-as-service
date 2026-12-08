@@ -1,304 +1,240 @@
-name: staging
-
-# Pulls an image from ECR and deploys it to the staging EC2 instance using
-# blue/green on the same host (blue :5015 / green :5016 behind nginx).
-#
-# Triggers
-#   workflow_dispatch  - manual deploy/rollback with an explicit tag
-#   workflow_run       - auto-deploy when the `dev` workflow publishes an image
-#
-# Rollback
-#   Re-run this workflow with action=rollback. The instance keeps the previous
-#   container (stopped) and each build pushes an immutable tag, so rolling back
-#   is a container start + nginx switch (~10s), not a rebuild.
-#
-# Required secrets: AWS_ROLE_TO_ASSUME
-# Required vars:    AWS_REGION, ECR_REPOSITORY, STAGING_INSTANCE_ID, STAGING_EC2_PATH
+name: Staging - Deploy Input API to EC2
 
 on:
+  push:
+    branches: [staging]
   workflow_dispatch:
     inputs:
       action:
-        description: deploy or roll back
+        description: Deploy an ECR image or roll back to the other healthy slot
         type: choice
-        options: [deploy, rollback, status]
+        options:
+          - deploy
+          - rollback
         default: deploy
         required: true
       image_tag:
-        description: Image tag to deploy (blank = the tag recorded by the last dev build)
+        description: ECR tag to deploy (used only for action=deploy)
         type: string
+        default: dev-latest
         required: false
-  workflow_run:
-    workflows: [dev]
-    types: [completed]
-    branches: [dev]
 
 concurrency:
-  group: staging-deploy
+  group: staging-moneval-api
   cancel-in-progress: false
 
 permissions:
   contents: read
-  id-token: write
-  actions: read
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION }}
-  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-  INSTANCE_ID: ${{ vars.STAGING_INSTANCE_ID }}
-  REMOTE_PATH: ${{ vars.STAGING_EC2_PATH }}
-  APP_NAME: moneval
-  PORT_BLUE: "5015"
-  PORT_GREEN: "5016"
+  AWS_REGION: eu-west-1
+  ECR_REPOSITORY: agrovesto-dev-moneval
+  APP_NAME: moneval-api
+  TARGET_ENV: staging
+  ASPNETCORE_ENVIRONMENT: Staging
+  BLUE_PORT: '5015'
+  GREEN_PORT: '5016'
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  should-run:
-    name: entrypoint guard
+  release:
+    name: Deploy or roll back Moneval API
     runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-      image_tag: ${{ steps.check.outputs.image_tag }}
+    environment: dev
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
-      - id: check
+      - name: Checkout staging command
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Determine release action
+        id: mode
         env:
-          EVENT: ${{ github.event_name }}
-          DISPATCH_ACTION: ${{ inputs.action }}
-          DISPATCH_TAG: ${{ inputs.image_tag }}
-          UPSTREAM_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          UPSTREAM_EVENT: ${{ github.event.workflow_run.event }}
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_ACTION: ${{ inputs.action }}
+        run: |
+          if [[ "$EVENT_NAME" == workflow_dispatch && "$REQUESTED_ACTION" == rollback ]]; then
+            mode=rollback
+          else
+            mode=deploy
+          fi
+          echo "mode=${mode}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate staging command
         run: |
           set -euo pipefail
-          if [ "$EVENT" = "workflow_run" ]; then
-            if [ "$UPSTREAM_CONCLUSION" != "success" ]; then
-              echo "dev workflow did not succeed ($UPSTREAM_CONCLUSION); nothing to deploy"
-              echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
-            fi
-            # only a push to dev publishes an image; PR runs of dev.yml never do
-            if [ "$UPSTREAM_EVENT" != "push" ]; then
-              echo "dev workflow ran for '$UPSTREAM_EVENT', not a push; no image to deploy"
-              echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
-            fi
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "image_tag=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$DISPATCH_ACTION" = "status" ] || [ "$DISPATCH_ACTION" = "rollback" ] || [ "$DISPATCH_ACTION" = "deploy" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "image_tag=${DISPATCH_TAG}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "run=false" >> "$GITHUB_OUTPUT"
+          test -f .github/scripts/staging-deploy.sh
+          bash -n .github/scripts/staging-deploy.sh
 
-  deploy:
-    name: blue/green -> ec2
-    runs-on: ubuntu-latest
-    needs: should-run
-    if: needs.should-run.outputs.run == 'true'
-    timeout-minutes: 30
-    environment:
-      name: staging
-      url: ${{ vars.STAGING_URL }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: configure aws credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v6.0.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          role-session-name: moneval-staging-deploy
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: preflight
-        run: |
-          set -euo pipefail
-          for v in AWS_REGION ECR_REPOSITORY INSTANCE_ID REMOTE_PATH; do
-            eval "value=\${$v:-}"
-            [ -n "$value" ] || { echo "::error::$v repository variable is not set"; exit 1; }
-          done
-          aws ecr describe-repositories --region "$AWS_REGION" \
-            --repository-names "$ECR_REPOSITORY" >/dev/null
-          instance_state=$(aws ec2 describe-instances --region "$AWS_REGION" --instance-ids "$INSTANCE_ID" \
-            --query 'Reservations[0].Instances[0].State.Name' --output text)
-          echo "instance $INSTANCE_ID is $instance_state"
-          [ "$instance_state" = "running" ] || { echo "::error::staging instance is not running"; exit 1; }
-          # SSM must see the box as managed, otherwise Run Command silently never runs
-          ping=$(aws ssm describe-instance-information --region "$AWS_REGION" \
-            --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
-            --query 'InstanceInformationList[0].PingStatus' --output text)
-          echo "ssm ping status: $ping"
-          [ "$ping" = "Online" ] || { echo "::error::instance is not registered/online in SSM"; exit 1; }
+      - name: Login to Amazon ECR
+        id: login-ecr
+        if: steps.mode.outputs.mode == 'deploy'
+        uses: aws-actions/amazon-ecr-login@f2e9fc6c2b355c1890b65e6f6f0e2ac3e6e22f78 # v2.1.2
 
-      - name: resolve image tag
+      - name: Resolve immutable ECR image
         id: image
+        if: steps.mode.outputs.mode == 'deploy'
         env:
-          REQUESTED_TAG: ${{ needs.should-run.outputs.image_tag }}
-          ACTION: ${{ inputs.action }}
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          SOURCE_TAG: ${{ inputs.image_tag || 'dev-latest' }}
         run: |
           set -euo pipefail
-          PARAM="/moneval/dev/last-built-image"
-          if [ "$ACTION" = "rollback" ] || [ -z "${REQUESTED_TAG:-}" ]; then
-            if [ "$ACTION" = "rollback" ]; then
-              # rollback is done on the box; the image is irrelevant but the step still needs a value
-              echo "tag=rollback" >> "$GITHUB_OUTPUT"
-              echo "image=none" >> "$GITHUB_OUTPUT"
+          image="${REGISTRY}/${ECR_REPOSITORY}"
+          digest=$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=${SOURCE_TAG}" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+          if [[ -z "$digest" || "$digest" == None ]]; then
+            echo "::error::ECR image tag '${SOURCE_TAG}' was not found in ${ECR_REPOSITORY}."
+            exit 1
+          fi
+
+          tags=$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageDigest=${digest}" \
+            --query 'imageDetails[0].imageTags' \
+            --output json)
+          immutable_tag=$(jq -r '[.[]? | select(test("^[0-9a-f]{12}$"))] | sort | last // empty' <<< "$tags")
+          deploy_tag="${immutable_tag:-$SOURCE_TAG}"
+          deploy_image="${image}@${digest}"
+
+          {
+            echo "image=${deploy_image}"
+            echo "tag=${deploy_tag}"
+            echo "digest=${digest}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## Staging image resolved from ECR"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Source tag | ${SOURCE_TAG} |"
+            echo "| Immutable tag | ${deploy_tag} |"
+            echo "| Image digest | ${digest} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Resolve target EC2 instance
+        id: instance
+        run: |
+          set -euo pipefail
+          ids=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=agrovesto-dev-os-apps" \
+                      "Name=instance-state-name,Values=running" \
+            --query 'Reservations[].Instances[].InstanceId' \
+            --output text)
+          count=$(wc -w <<< "$ids")
+          if [[ "$count" -ne 1 ]]; then
+            echo "::error::Expected one running EC2 instance tagged agrovesto-dev-os-apps; found ${count}."
+            exit 1
+          fi
+          echo "id=${ids}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy or roll back through SSM
+        id: ssm
+        env:
+          INSTANCE_ID: ${{ steps.instance.outputs.id }}
+          DEPLOY_MODE: ${{ steps.mode.outputs.mode }}
+          DEPLOY_IMAGE: ${{ steps.image.outputs.image }}
+          DEPLOY_TAG: ${{ steps.image.outputs.tag }}
+          COMMIT_SHA: ${{ steps.image.outputs.tag || github.sha }}
+        run: |
+          set -euo pipefail
+          script_b64=$(gzip -9 -c .github/scripts/staging-deploy.sh | base64 -w0)
+          remote_command=$(jq -nr \
+            --arg payload "$script_b64" \
+            --arg image "$DEPLOY_IMAGE" \
+            --arg app "$APP_NAME" \
+            --arg mode "$DEPLOY_MODE" \
+            --arg region "$AWS_REGION" \
+            --arg commit "$COMMIT_SHA" \
+            --arg environment "$ASPNETCORE_ENVIRONMENT" \
+            --arg blue "$BLUE_PORT" \
+            --arg green "$GREEN_PORT" \
+            '"printf %s " + ($payload|@sh) + " | base64 -d | gzip -d | APP_NAME=" + ($app|@sh) + " DEPLOY_MODE=" + ($mode|@sh) + " DEPLOY_IMAGE=" + ($image|@sh) + " AWS_REGION=" + ($region|@sh) + " COMMIT_SHA=" + ($commit|@sh) + " ASPNETCORE_ENVIRONMENT=" + ($environment|@sh) + " BLUE_PORT=" + ($blue|@sh) + " GREEN_PORT=" + ($green|@sh) + " bash"')
+          parameters=$(jq -n --arg command "$remote_command" '{commands: [$command]}')
+
+          comment="${DEPLOY_MODE} ${APP_NAME} ${DEPLOY_TAG:-previous-slot}"
+          command_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "$comment" \
+            --timeout-seconds 900 \
+            --parameters "$parameters" \
+            --query Command.CommandId \
+            --output text)
+          echo "SSM command: ${command_id}"
+
+          status=Pending
+          for _ in $(seq 1 180); do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" \
+              --query Status \
+              --output text 2>/dev/null || echo Pending)
+            case "$status" in
+              Pending|InProgress|Delayed) sleep 5 ;;
+              *) break ;;
+            esac
+          done
+
+          aws ssm get-command-invocation \
+            --command-id "$command_id" \
+            --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' \
+            --output text || true
+          if [[ "$status" != Success ]]; then
+            echo "::error::SSM ${DEPLOY_MODE} command ended with status ${status}."
+            exit 1
+          fi
+
+      - name: External staging health check
+        if: vars.HEALTH_URL != ''
+        env:
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 5 "$HEALTH_URL" >/dev/null; then
+              echo "External health check passed: ${HEALTH_URL}"
               exit 0
             fi
-            IMAGE_FROM_SSM=$(aws ssm get-parameter --region "$AWS_REGION" --name "$PARAM" \
-              --query 'Parameter.Value' --output text 2>/dev/null || echo "")
-            [ -n "$IMAGE_FROM_SSM" ] || { echo "::error::no tag supplied and no dev build recorded"; exit 1; }
-            REQUESTED_TAG="${IMAGE_FROM_SSM##*:}"
-            echo "resolved tag from SSM: $REQUESTED_TAG"
-          fi
-          REGISTRY=$(aws ecr describe-repositories --region "$AWS_REGION" \
-            --repository-names "$ECR_REPOSITORY" \
-            --query 'repositories[0].repositoryUri' --output text | cut -d/ -f1)
-          # fail fast: the tag must exist before we touch the instance
-          aws ecr describe-images --region "$AWS_REGION" --repository-name "$ECR_REPOSITORY" \
-            --image-ids imageTag="$REQUESTED_TAG" >/dev/null \
-            || { echo "::error::image tag $REQUESTED_TAG not found in $ECR_REPOSITORY"; exit 1; }
-          echo "tag=$REQUESTED_TAG" >> "$GITHUB_OUTPUT"
-          echo "image=${REGISTRY}/${ECR_REPOSITORY}:${REQUESTED_TAG}" >> "$GITHUB_OUTPUT"
-          echo "registry=${REGISTRY}" >> "$GITHUB_OUTPUT"
-
-      - name: publish deploy scripts to SSM
-        env:
-          SSM_PARAM_PREFIX: /moneval/staging
-        run: |
-          set -euo pipefail
-          # The instance pulls these SecureString parameters; nothing is baked into the image
-          # and no SSH key exists anywhere in the pipeline.
-          for pair in "deploy-script:deploy/scripts/bluegreen.sh" "install-script:deploy/scripts/install_staging.sh"; do
-            param="${pair%%:*}"; file="${pair#*:}"
-            value=$(base64 -w0 "$file")
-            aws ssm put-parameter --region "$AWS_REGION" --name "${SSM_PARAM_PREFIX}/${param}" \
-              --type SecureString --value "$value" --overwrite >/dev/null
-            echo "published ${file} -> ${SSM_PARAM_PREFIX}/${param} (${#value} bytes)"
+            sleep 5
           done
+          echo "::error::External health check failed: ${HEALTH_URL}"
+          exit 1
 
-      - name: bootstrap instance (docker, nginx, deploy.sh)
-        if: inputs.action == 'deploy' || github.event_name == 'workflow_run'
-        env:
-          SSM_PARAM_PREFIX: /moneval/staging
-        run: |
-          set -euo pipefail
-          # install.sh exists on the box after the first run; publish it if this is a
-          # cold instance so SSM never has to run a script that is not there yet.
-          value=$(base64 -w0 deploy/scripts/install_staging.sh)
-          aws ssm put-parameter --region "$AWS_REGION" --name "${SSM_PARAM_PREFIX}/install-script" \
-            --type SecureString --value "$value" --overwrite >/dev/null
-          bash deploy/scripts/bootstrap_instance.sh "$INSTANCE_ID" "$REMOTE_PATH" "$AWS_REGION"
-
-      - name: determine target slot
-        id: slot
-        run: |
-          set -euo pipefail
-          # ask the box which colour is live so we always deploy to the idle one
-          status=$(bash deploy/scripts/ssm_run.sh "$INSTANCE_ID" "$REMOTE_PATH" "./deploy.sh status" 2>/dev/null || true)
-          echo "$status"
-          active=$(printf '%s' "$status" | sed -n 's/^active=\([a-z]*\).*/\1/p' | head -n1)
-          case "$active" in
-            blue)  slot=green ;;
-            green) slot=blue ;;
-            *)     slot=blue ; echo "no state found; bootstrapping on blue" ;;
-          esac
-          echo "active=${active:-none}" >> "$GITHUB_OUTPUT"
-          echo "target=$slot" >> "$GITHUB_OUTPUT"
-
-      - name: deploy to idle slot
-        id: deploy
-        if: inputs.action == 'deploy' || github.event_name == 'workflow_run'
-        env:
-          IMAGE: ${{ steps.image.outputs.image }}
-          TAG: ${{ steps.image.outputs.tag }}
-          TARGET: ${{ steps.slot.outputs.target }}
-        run: |
-          set -euo pipefail
-          AWS_REGION="$AWS_REGION" SSM_COMMENT="pull+start $TARGET" \
-          bash deploy/scripts/ssm_run.sh "$INSTANCE_ID" "$REMOTE_PATH" \
-            "./deploy.sh deploy \"$IMAGE\" \"$TARGET\" \"$TAG\""
-
-      - name: verify new slot before switching traffic
-        if: inputs.action == 'deploy' || github.event_name == 'workflow_run'
-        env:
-          TARGET: ${{ steps.slot.outputs.target }}
-        run: |
-          set -euo pipefail
-          AWS_REGION="$AWS_REGION" SSM_COMMENT="verify $TARGET" \
-          bash deploy/scripts/ssm_run.sh "$INSTANCE_ID" "$REMOTE_PATH" \
-            "./deploy.sh verify \"$TARGET\""
-
-      - name: switch traffic
-        if: inputs.action == 'deploy' || github.event_name == 'workflow_run'
-        env:
-          TARGET: ${{ steps.slot.outputs.target }}
-        run: |
-          set -euo pipefail
-          AWS_REGION="$AWS_REGION" SSM_COMMENT="switch nginx -> $TARGET" \
-          bash deploy/scripts/ssm_run.sh "$INSTANCE_ID" "$REMOTE_PATH" \
-            "./deploy.sh switch \"$TARGET\""
-
-      - name: finalize
-        if: inputs.action == 'deploy' || github.event_name == 'workflow_run'
-        env:
-          TARGET: ${{ steps.slot.outputs.target }}
-          TAG: ${{ steps.image.outputs.tag }}
-        run: |
-          set -euo pipefail
-          AWS_REGION="$AWS_REGION" SSM_COMMENT="finalize $TARGET" \
-          bash deploy/scripts/ssm_run.sh "$INSTANCE_ID" "$REMOTE_PATH" \
-            "./deploy.sh finalize \"$TARGET\" \"$TAG\""
-          aws ssm put-parameter --region "$AWS_REGION" --name "/moneval/staging/last-good-image" \
-            --type String --value "$TAG" --overwrite >/dev/null
-          aws ssm put-parameter --region "$AWS_REGION" --name "/moneval/staging/active-slot" \
-            --type String --value "$TARGET" --overwrite >/dev/null
-
-      - name: post-switch smoke test
-        if: inputs.action == 'deploy' || github.event_name == 'workflow_run'
-        run: |
-          set -euo pipefail
-          url="${{ vars.STAGING_URL }}"
-          [ -n "$url" ] || { echo "::warning::STAGING_URL not set; skipping external smoke test"; exit 0; }
-          for path in /api/v2/m-and-e/health/live /api/v2/m-and-e/health/ready /api/v2/m-and-e/status; do
-            for attempt in 1 2 3 4 5; do
-              code=$(curl -s -o /tmp/out -w '%{http_code}' --max-time 10 "${url}${path}" || echo 000)
-              if [ "$code" = "200" ]; then echo "OK ${url}${path}"; break; fi
-              echo "attempt $attempt: ${path} -> $code"; sleep 5
-            done
-            [ "$code" = "200" ] || { echo "::error::smoke test failed for ${path}"; exit 1; }
-          done
-
-      - name: rollback
-        if: >-
-          inputs.action == 'rollback' ||
-          ((failure() || cancelled()) && steps.deploy.outcome != 'failure')
-        env:
-          TARGET: ${{ steps.slot.outputs.active }}
-        run: |
-          set -euo pipefail
-          echo "::warning::rolling back to previous slot"
-          AWS_REGION="$AWS_REGION" SSM_COMMENT="rollback" \
-          bash deploy/scripts/ssm_run.sh "$INSTANCE_ID" "$REMOTE_PATH" "./deploy.sh rollback" \
-            && echo "rollback succeeded" \
-            || { echo "::error::rollback FAILED - manual intervention required"; exit 1; }
-
-      - name: current state
+      - name: Release summary
         if: always()
-        run: |
-          AWS_REGION="$AWS_REGION" SSM_COMMENT="status" \
-          bash deploy/scripts/ssm_run.sh "$INSTANCE_ID" "$REMOTE_PATH" "./deploy.sh status" || true
-
-      - name: summary
-        if: always()
+        env:
+          DEPLOY_MODE: ${{ steps.mode.outputs.mode }}
+          DEPLOY_IMAGE: ${{ steps.image.outputs.image }}
+          DEPLOY_TAG: ${{ steps.image.outputs.tag }}
+          INSTANCE_ID: ${{ steps.instance.outputs.id }}
         run: |
           {
-            echo "### staging deploy"
-            echo "| field | value |"
+            echo "## Input API staging ${DEPLOY_MODE:-release}"
+            echo ""
+            echo "| Item | Value |"
             echo "|---|---|"
-            echo "| action | \`${{ inputs.action || 'auto (dev push)' }}\` |"
-            echo "| image | \`${{ steps.image.outputs.image }}\` |"
-            echo "| tag | \`${{ steps.image.outputs.tag }}\` |"
-            echo "| slot | \`${{ steps.slot.outputs.target }}\` |"
-            echo "| previous | \`${{ steps.slot.outputs.active }}\` |"
-            echo "| instance | \`${INSTANCE_ID}\` |"
-            echo "| status | ${{ job.status }} |"
+            echo "| App | ${APP_NAME} |"
+            echo "| Blue/green ports | ${BLUE_PORT} / ${GREEN_PORT} |"
+            echo "| EC2 instance | ${INSTANCE_ID:-not-resolved} |"
+            echo "| Image | ${DEPLOY_IMAGE:-previous healthy slot} |"
+            echo "| ECR tag | ${DEPLOY_TAG:-not-applicable} |"
           } >> "$GITHUB_STEP_SUMMARY"
