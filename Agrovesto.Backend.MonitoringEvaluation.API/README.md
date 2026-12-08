@@ -234,18 +234,34 @@ Serilog's own diagnostics are piped to stderr through `SelfLog`.
 
 ---
 
-## Container
+## Container and ports
+
+`APP_PORT` is a build arg because the same image serves the two blue/green slots:
+
+| Slot | Port | Runs on |
+|---|---|---|
+| blue | **5015** | EC2 container / ECS target group `…-blue` |
+| green | **5016** | EC2 container / ECS target group `…-green` |
 
 ```bash
-docker build -f Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile -t moneval .
-docker run -p 8080:8080 \
+# local/staging slot (blue)
+docker build -f Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile \
+  --build-arg APP_PORT=5015 --build-arg APP_VERSION=1.2.3 --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
+  -t moneval .
+
+docker run -p 5015:5015 \
+  -e ASPNETCORE_ENVIRONMENT=Staging \
   -e VAULT_ADDR=... -e VAULT_ROLE_ID=... -e VAULT_SECRET_ID=... \
   -e OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317 \
   moneval
 ```
 
-Runs as non-root (uid 64198), listens on `:8080`, `HEALTHCHECK` on
-`/api/v2/m-and-e/health/live`.
+Runs as non-root (uid 64198). `HEALTHCHECK` targets `/api/v2/m-and-e/health/live`.
+Publishing, environment promotion and rollback are covered in [`../deploy/README.md`](../deploy/README.md).
+
+`APP_VERSION` and `GIT_SHA` are baked into the image and surface in `/api/v2/m-and-e/status`,
+the `X-Service-Version` response header and the OpenTelemetry `service.version` resource
+attribute. Locally they fall back to the assembly version and `unknown`.
 
 ## Known constraints
 
@@ -257,3 +273,5 @@ Runs as non-root (uid 64198), listens on `:8080`, `HEALTHCHECK` on
   platform release process.
 - The OTLP collector endpoint is required in staging/prod; without it the SDK drops telemetry
   silently (logged once at startup).
+- Staging runs blue (:5015) and green (:5016) on the same EC2 instance behind nginx; prod runs
+  them as two ECS target groups behind one ALB listener. See `deploy/README.md`.

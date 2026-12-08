@@ -20,6 +20,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.IdentityModel.Tokens.Jwt;
+using System.Reflection;
 using Serilog;
 using System.Security.Claims;
 using System.Text;
@@ -37,8 +38,39 @@ public static class MonevalHost
 {
     public const string ServiceName = "monitoring-evaluation";
     public const string ServiceTitle = "Nomaos monitoring-evaluation API";
-    public const string ServiceVersion =
-        "1.0.0";
+
+    /// <summary>
+    /// Version reported by /api/v2/m-and-e/status, health payloads, the X-Service-Version
+    /// header and the OpenTelemetry resource. CI injects APP_VERSION (semver+sha); the
+    /// informational attribute covers local runs.
+    /// </summary>
+    public static string ServiceVersion { get; } = ResolveVersion();
+
+    /// <summary>Commit the running image was built from, or "unknown" locally.</summary>
+    public static string GitSha { get; } =
+        Environment.GetEnvironmentVariable("GIT_SHA") ?? "unknown";
+
+    private static string ResolveVersion()
+    {
+        var configured = Environment.GetEnvironmentVariable("APP_VERSION");
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return configured;
+        }
+
+        var assembly = typeof(MonevalHost).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+
+        // Strip the +<sha> build metadata for display.
+        if (!string.IsNullOrWhiteSpace(assembly))
+        {
+            var plus = assembly.IndexOf('+');
+            return plus > 0 ? assembly[..plus] : assembly;
+        }
+
+        return "0.0.0-local";
+    }
 
     /// <summary>Guards double configuration when tests build several hosts in one process.</summary>
     private static int _telemetryConfigured;

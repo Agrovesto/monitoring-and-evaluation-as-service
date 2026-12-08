@@ -43,6 +43,7 @@ public sealed class MandEHealthController(
             status = "Healthy",
             service = MonevalHost.ServiceName,
             version = MonevalHost.ServiceVersion,
+            git_sha = MonevalHost.GitSha,
             timestamp = DateTimeOffset.UtcNow.ToString("O"),
             uptime_seconds = Math.Round((DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds, 2),
             startup_state = StartupTracker.Current.ToString(),
@@ -120,6 +121,7 @@ public sealed class MandEHealthController(
         {
             service = MonevalHost.ServiceName,
             version = MonevalHost.ServiceVersion,
+            git_sha = MonevalHost.GitSha,
             environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Unknown",
             machine = Environment.MachineName,
             started_at = StartupTracker.StartedAt.ToString("O"),
