@@ -30,8 +30,6 @@ permissions:
   contents: read
   pull-requests: write
   checks: write
-  # required for github/codeql-action/upload-sarif in the trivy jobs
-  security-events: write
 
 env:
   DOTNET_VERSION_FILE: global.json
@@ -248,10 +246,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # upload-sarif reads the workflow run to attach results; without this it
-      # dies with "Resource not accessible by integration".
-      actions: read
-      security-events: write
     steps:
       - uses: actions/checkout@v4
 
@@ -325,8 +319,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-      actions: read          # upload-sarif reads the workflow run
-      security-events: write
       id-token: write       # OIDC for ECR
     outputs:
       digest: ${{ steps.build.outputs.digest }}
@@ -365,12 +357,26 @@ jobs:
           exit-code: "0"
           ignore-unfixed: true
 
-      - name: upload image sarif
+      # No GHAS on this repository, so code scanning rejects every upload
+      # ("Advanced Security must be enabled"). Summarise into the job log and
+      # keep the SARIF as an artifact, exactly as the trivy-dependencies job does.
+      - name: summarise image findings
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        run: |
+          if [ ! -f trivy-image.sarif ]; then
+            echo "no sarif report was produced"
+            exit 0
+          fi
+          python3 scripts/sarif_findings.py trivy-image.sarif
+
+      - name: publish image sarif artifact
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: trivy-image.sarif
-          category: trivy-image
+          name: trivy-image-sarif
+          path: trivy-image.sarif
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: trivy image gate (no fixable CRITICAL ships)
         uses: aquasecurity/trivy-action@0.35.0
