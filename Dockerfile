@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
     set -eux; \
     echo "=== RESTORE ==="; \
     dotnet restore \
-      Agrovesto.Backend.InputFinancing.API/Agrovesto.Backend.InputFinancing.API.csproj
+      Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj
 
 ########################################
 # PUBLISH
@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
     set -eux; \
     echo "=== PUBLISH ==="; \
     if dotnet publish \
-      Agrovesto.Backend.InputFinancing.API/Agrovesto.Backend.InputFinancing.API.csproj \
+      Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj \
       -c Release \
       -o /app/publish \
       --no-restore \
@@ -72,8 +72,8 @@ ARG BUILT_AT=unknown
 
 ENV COMMIT_SHA=$COMMIT_SHA
 
-LABEL org.opencontainers.image.title="input-api" \
-      org.opencontainers.image.source="https://github.com/Agrovesto/input-as-a-service" \
+LABEL org.opencontainers.image.title="moneval-api" \
+      org.opencontainers.image.source="https://github.com/Agrovesto/monitoring-and-evaluation-as-a-service" \
       org.opencontainers.image.revision="$COMMIT_SHA" \
       org.opencontainers.image.version="$BUILD_VERSION" \
       org.opencontainers.image.created="$BUILT_AT"
