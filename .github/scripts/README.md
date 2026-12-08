@@ -48,9 +48,20 @@ readiness checks (`/health/ready`) before Nginx traffic is switched.
 - A failed candidate health check leaves the active upstream unchanged. If the
   post-switch edge check fails, the workflow restores the previous upstream
   and active-slot state.
-- After a successful deploy, the prior slot remains running. To switch back,
-  run the workflow manually with `action=rollback`. Rollback requires the
-  other slot to still be present and healthy; it does not fetch a new image.
+- After a successful cutover the previous slot is stopped and removed, and its
+  now-unreferenced image is pruned. Only one slot runs at a time: the other one
+  waits idle on its port for the next release, and the next deploy always goes
+  into it. Logs for the retired slot stay on the host under
+  `$NOMAOS_STATE_DIR/logs/$APP_NAME/<slot>` and are reused by the next deploy
+  to that slot.
+- This means a release cannot be rolled back to the immediately previous slot:
+  it is gone. Downtime is still protected where it matters, because a candidate
+  that fails its health check before cutover leaves the serving slot untouched.
+- `action=rollback` converges rather than reverts. It starts the other slot from
+  the image it was last created with and moves traffic to it; it does not fetch
+  a new image. With the other slot already retired, it fails with "rollback
+  target ... is not present"; use `action=deploy` with a known-good `image_tag`
+  instead.
 
 The production ECS task-definition template and its configuration notes are in
 `.github/ecs/`.
