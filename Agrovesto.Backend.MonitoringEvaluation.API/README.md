@@ -236,28 +236,41 @@ Serilog's own diagnostics are piped to stderr through `SelfLog`.
 
 ## Container and ports
 
-`APP_PORT` is a build arg because the same image serves the two blue/green slots:
+The image decides its listen port at **runtime**, so a single build serves both
+blue/green slots. Nothing about the port is baked in:
 
-| Slot | Port | Runs on |
-|---|---|---|
-| blue | **5015** | EC2 container / ECS target group `…-blue` |
-| green | **5016** | EC2 container / ECS target group `…-green` |
+| Slot  | Port | Where it comes from |
+|-------|------|---------------------|
+| blue  | 5015 | image default (`ASPNETCORE_HTTP_PORTS=5015`) |
+| green | 5016 | orchestrator sets `ASPNETCORE_HTTP_PORTS=5016` |
 
 ```bash
-# local/staging slot (blue)
 docker build -f Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile \
-  --build-arg APP_PORT=5015 --build-arg APP_VERSION=1.2.3 --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
+  --build-arg APP_VERSION=1.2.3 --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
   -t moneval .
 
-docker run -p 5015:5015 \
-  -e ASPNETCORE_ENVIRONMENT=Staging \
-  -e VAULT_ADDR=... -e VAULT_ROLE_ID=... -e VAULT_SECRET_ID=... \
-  -e OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317 \
-  moneval
+# blue slot
+docker run -d -p 127.0.0.1:5015:5015 -e ASPNETCORE_HTTP_PORTS=5015 moneval
+
+# green slot, same image
+docker run -d -p 127.0.0.1:5016:5016 -e ASPNETCORE_HTTP_PORTS=5016 moneval
 ```
 
-Runs as non-root (uid 64198). `HEALTHCHECK` targets `/api/v2/m-and-e/health/live`.
-Publishing, environment promotion and rollback are covered in [`../deploy/README.md`](../deploy/README.md).
+Configuration and secrets come from environment variables, so use `--env-file`
+for the per-slot file:
+
+```bash
+docker run -d --env-file /opt/moneval/green.env -e ASPNETCORE_HTTP_PORTS=5016 moneval
+```
+
+`ASPNETCORE_URLS` also works if you prefer it (`http://0.0.0.0:5016`). Setting
+`$APP_PORT` inside a `ENV ASPNETCORE_URLS=...` line does **not** work — .NET does
+not expand expressions in that variable at runtime, which is why the image
+carries no port in `ASPNETCORE_URLS`.
+
+Runs as non-root (uid 64198). `HEALTHCHECK` probes
+`/api/v2/m-and-e/health/live` on whichever port the container was told to use.
+Publishing, promotion and rollback are covered in [`../deploy/README.md`](../deploy/README.md).
 
 `APP_VERSION` and `GIT_SHA` are baked into the image and surface in `/api/v2/m-and-e/status`,
 the `X-Service-Version` response header and the OpenTelemetry `service.version` resource

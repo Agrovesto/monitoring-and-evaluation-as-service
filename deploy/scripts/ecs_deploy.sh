@@ -194,8 +194,12 @@ for c in td["containerDefinitions"]:
         c["image"] = image
         c["portMappings"] = [{"containerPort": port, "protocol": "tcp"}]
         c.setdefault("environment", [])
-        c["environment"] = [e for e in c["environment"] if e["name"] not in ("APP_PORT", "APP_VERSION")]
+        # The image resolves its listen port at runtime, so the slot port has to
+        # be present in the task definition's environment.
+        managed = ("APP_PORT", "APP_VERSION", "ASPNETCORE_HTTP_PORTS", "ASPNETCORE_URLS")
+        c["environment"] = [e for e in c["environment"] if e["name"] not in managed]
         c["environment"].append({"name": "APP_PORT", "value": str(port)})
+        c["environment"].append({"name": "ASPNETCORE_HTTP_PORTS", "value": str(port)})
 
 new = {
     "family": td["family"],

@@ -297,7 +297,6 @@ jobs:
           build-args: |
             APP_VERSION=${{ needs.metadata.outputs.version }}
             GIT_SHA=${{ needs.metadata.outputs.short_sha }}
-            APP_PORT=5015
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

@@ -31,22 +31,28 @@ build/test check. You can delete it once `dev.yml` is the required check.
 
 ## Ports: 5015 / 5016 are the blue and green slots
 
-The **same image** runs in either slot; only `APP_PORT` differs (a Docker build arg).
+The **same image** runs in either slot. The port is resolved at runtime, never baked in,
+because .NET does not expand `$APP_PORT` inside an `ENV ASPNETCORE_URLS=...` line — a
+build-arg there becomes a literal string at runtime.
 
-| Slot | Port | Where it runs |
-|---|---|---|
-| blue | **5015** | EC2 container `moneval-blue`, ECS target group `…-blue` |
-| green | **5016** | EC2 container `moneval-green`, ECS target group `…-green` |
+| Slot | Port | Where it runs | How the port is set |
+|---|---|---|---|
+| blue | **5015** | EC2 `moneval-blue`, ECS target group `…-blue` | image default |
+| green | **5016** | EC2 `moneval-green`, ECS target group `…-green` | `ASPNETCORE_HTTP_PORTS=5016` |
 
 On **EC2** the containers bind `127.0.0.1:<port>` and nginx owns :80/:443 — that is what makes
-an instant switch possible. On **ECS** the ALB forwards to the target group of the active slot;
-the listener default action is what moves. The image is built with `APP_PORT=5015` because a
-blue/green *release* always starts on green and ECS overrides the port per task set, while EC2
-overrides it with `-e ASPNETCORE_URLS`.
+an instant switch possible. `bluegreen.sh` passes `ASPNETCORE_HTTP_PORTS` and `APP_PORT` to
+`docker run`. On **ECS** the ALB forwards to the target group of the active slot and
+`ecs_deploy.sh` writes `ASPNETCORE_HTTP_PORTS` into the task definition.
+
+Both slots read their secrets from a per-slot file mounted into the container. That file is
+passed with `--env-file`, **not** mounted at a path: `KEY=value` lines only become process
+environment through `--env-file`, and the parameters use .NET's `Section__Key` form
+(`ConnectionStrings__DefaultConnection`, `Jwt__Key`, …).
 
 > If you would rather have the containers listen on 8080 and treat 5015/5016 as pure
-> nginx/ALB listener ports, change `PORT_BLUE`/`PORT_GREEN` to `8080` in both workflows and drop
-> `APP_PORT` — nothing else in the scripts assumes 5015/5016.
+> nginx/ALB ports, set `PORT_BLUE`/`PORT_GREEN` to `8080` in both workflows — nothing else
+> in the scripts assumes 5015/5016.
 
 ---
 
@@ -193,6 +199,24 @@ containers mount it. Because the app reads Vault with its own AppRole credential
 parameter only needs to carry Vault credentials plus the two non-Vault escape hatches.
 
 ---
+
+## Before the first build: .NET 8 is out of support
+
+.NET 8 reached end of support on 10 November 2026. Microsoft no longer rebuilds the
+`dotnet/sdk:8.0` and `dotnet/aspnet:8.0` images — `src/sdk/` in `dotnet/dotnet-docker`
+now contains only `10.0` and `11.0`. Existing tags stay pullable, so builds still work,
+but there are no further base-OS or CVE rebuilds, so the Trivy image scan will
+accumulate findings over time.
+
+The Dockerfile pins `sdk:8.0.423-bookworm-slim` to match `global.json`
+(`"version": "8.0.423"`, `"rollForward": "disable"`). Do **not** bump the base image
+without bumping `global.json` and the CI `setup-dotnet` input together, or the SDK will
+not match and `dotnet restore` fails.
+
+Moving to .NET 10 means retargeting every `net8.0` project, not just swapping the `FROM`
+lines: both stages move together, and these families pin to ASP.NET/EF Core 8 —
+`Microsoft.AspNetCore.*`, `Microsoft.EntityFrameworkCore.*`, `AspNetCore.HealthChecks.*`,
+`EFCore.BulkExtensions`, `Microsoft.AspNetCore.Mvc.Testing`. Treat it as its own change.
 
 ## Blue/green mechanics
 

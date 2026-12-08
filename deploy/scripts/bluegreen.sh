@@ -141,14 +141,29 @@ cmd_deploy() {
   # Secrets are injected from the instance's own environment/SSM parameters by the
   # caller (staging.yml) through --env-file written by SSM; we only mount what is
   # needed here so the container stays stateless.
+  # Per-slot env file holds the secrets from SSM. It must go through --env-file
+  # (KEY=value lines become process environment); mounting it at /app/.env did
+  # nothing, because the app never reads that path and ASP.NET Core only binds
+  # double-underscore variables that are really in the environment.
+  env_file_args=""
+  if [ -f "${STAGING_DIR}/${slot}.env" ]; then
+    env_file_args="--env-file ${STAGING_DIR}/${slot}.env"
+  else
+    log "warning: ${STAGING_DIR}/${slot}.env is missing; container starts without secrets"
+  fi
+
+  # --env-file is placed first so the explicit -e values below win on conflict.
+  # shellcheck disable=SC2086
   docker run -d \
     --name "$container" \
     --restart unless-stopped \
+    $env_file_args \
     -p "127.0.0.1:${port}:${port}" \
     -e ASPNETCORE_ENVIRONMENT=Staging \
+    -e ASPNETCORE_HTTP_PORTS="$port" \
+    -e APP_PORT="$port" \
     -e APP_VERSION="$sha" \
     -e GIT_SHA="$sha" \
-    -v "${STAGING_DIR}/${slot}.env:/app/.env:ro" \
     --log-driver json-file --log-opt max-size=20m --log-opt max-file=5 \
     "$image" >/dev/null
 
