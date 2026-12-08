@@ -7,6 +7,7 @@ using OpenTelemetry.Trace;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Observability;
 
+[Collection(ProcessStateCollection.Name)]
 public sealed class TelemetryTests
 {
     private static IServiceCollection Services() => new ServiceCollection();

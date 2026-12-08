@@ -10,6 +10,7 @@ using Moq;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.HealthChecks;
 
+[Collection(ProcessStateCollection.Name)]
 public sealed class HealthCheckTests
 {
     private static IOptions<T> OptionsOf<T>(T value) where T : class

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.HealthChecks;
 
 /// <summary>Response shaping shared by all probe surfaces.</summary>
+[Collection(ProcessStateCollection.Name)]
 public sealed class HealthCheckResponseTests
 {
     // The overall report status and an individual entry's status are independent:
