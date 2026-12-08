@@ -255,12 +255,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Trivy scans a lockfile, not .csproj, so restore first to emit
-      # packages.lock.json. Locked mode then fails the restore if a csproj and
-      # the lockfile ever disagree, which keeps the scan honest.
-      - name: restore lockfiles
-        run: dotnet restore "$PROJECT" --use-lock-file
-        continue-on-error: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version-file: ${{ env.DOTNET_VERSION_FILE }}
+
+      # Trivy only reads NuGet dependencies from packages.lock.json (it does not
+      # parse .csproj), so the lockfile has to be generated before the scan.
+      # --use-lock-file writes the file without adding RestorePackagesWithLockFile
+      # to the csproj, so the repo stays clean; the scanned graph is the real one.
+      - name: generate NuGet lockfiles
+        run: |
+          dotnet restore "$PROJECT" --use-lock-file
+          dotnet restore "$TEST_PROJECT" --use-lock-file
+          echo "--- lockfiles produced ---"
+          find . -name packages.lock.json -not -path "*/obj/*" | sort
 
       - name: scan NuGet + repo config
         uses: aquasecurity/trivy-action@0.35.0
@@ -275,12 +283,27 @@ jobs:
           exit-code: "0"        # reported below so the job can decide
           ignore-unfixed: true
 
-      - name: upload sarif
+      # GitHub Advanced Security is not enabled on this repository, so code scanning
+      # rejects every upload ("Advanced Security must be enabled ... to use code
+      # scanning"). Summarise the findings in the job log and keep the SARIF as an
+      # artifact instead, which works whether or not GHAS is switched on.
+      - name: summarise findings
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        run: |
+          if [ ! -f trivy-fs.sarif ]; then
+            echo "no sarif report was produced"
+            exit 0
+          fi
+          python3 scripts/sarif_findings.py trivy-fs.sarif
+
+      - name: publish sarif artifact
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: trivy-fs.sarif
-          category: trivy-fs
+          name: trivy-fs-sarif
+          path: trivy-fs.sarif
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: enforce thresholds
         uses: aquasecurity/trivy-action@0.35.0

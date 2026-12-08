@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
@@ -45,11 +46,10 @@ public static class SecretConfigurationExtensions
             return;
         }
 
-        // Append an in-memory source at the end so the overlay wins over appsettings,
-        // matching what AddInMemoryCollection would do.
-        var builder = new ConfigurationBuilder();
-        builder.AddInMemoryCollection(overlay);
-        configuration.Providers.Add(new ChainedConfigurationProvider(builder.Build()));
+        // Append a source at the end so the overlay wins over appsettings, matching what
+        // AddInMemoryCollection would do. Providers takes provider *sources*, not
+        // providers, so hand it a source rather than a built configuration.
+        configuration.Providers.Add(new MemoryConfigurationSource { InitialData = overlay });
         configuration.Reload();
     }
 
