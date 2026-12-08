@@ -14,11 +14,13 @@ public static class SecretConfigurationExtensions
     /// never overwritten: local overrides stay authoritative.
     /// </summary>
     /// <remarks>
-    /// Takes <see cref="IConfigurationBuilder"/> — not the concrete ConfigurationManager —
-    /// because the only members used are the indexer and AddInMemoryCollection. That also
-    /// lets tests pass a root built by ConfigurationBuilder.
+    /// Built on <see cref="IConfigurationRoot"/> rather than the concrete
+    /// ConfigurationManager: a root exposes both the indexer needed to detect existing
+    /// keys and <see cref="IConfigurationRoot.Providers"/> — appending a provider source
+    /// is equivalent to AddInMemoryCollection. That also lets tests pass a root built by
+    /// ConfigurationBuilder.
     /// </remarks>
-    public static void MergeSecrets(this IConfigurationBuilder configuration,
+    public static void MergeSecrets(this IConfigurationRoot configuration,
         IEnumerable<KeyValuePair<string, string?>> secrets)
     {
         var overlay = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -38,10 +40,17 @@ public static class SecretConfigurationExtensions
             }
         }
 
-        if (overlay.Count > 0)
+        if (overlay.Count == 0)
         {
-            configuration.AddInMemoryCollection(overlay);
+            return;
         }
+
+        // Append an in-memory source at the end so the overlay wins over appsettings,
+        // matching what AddInMemoryCollection would do.
+        var builder = new ConfigurationBuilder();
+        builder.AddInMemoryCollection(overlay);
+        configuration.Providers.Add(new ChainedConfigurationProvider(builder.Build()));
+        configuration.Reload();
     }
 
     /// <summary>Returns the first non-empty value for any of the supplied keys.</summary>
