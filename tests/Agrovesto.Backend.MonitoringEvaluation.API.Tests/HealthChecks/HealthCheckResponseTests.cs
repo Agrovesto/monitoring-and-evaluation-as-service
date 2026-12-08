@@ -6,11 +6,13 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.HealthChecks;
 /// <summary>Response shaping shared by all probe surfaces.</summary>
 public sealed class HealthCheckResponseTests
 {
-    private static HealthReport Report(HealthStatus status) => new(
+    // The overall report status and an individual entry's status are independent:
+    // one degraded check drags the report down, a healthy one does not.
+    private static HealthReport Report(HealthStatus status, HealthStatus? entryStatus = null) => new(
         new Dictionary<string, HealthReportEntry>
         {
             // data (dictionary) comes before tags (string collection)
-            ["sql-server"] = new(status, "checked", TimeSpan.FromMilliseconds(3),
+            ["sql-server"] = new(entryStatus ?? status, "checked", TimeSpan.FromMilliseconds(3),
                 null, new Dictionary<string, object> { ["server"] = "db-1" }, ["database"])
         },
         TimeSpan.FromMilliseconds(4));
@@ -53,7 +55,7 @@ public sealed class HealthCheckResponseTests
     public void BuildSummary_IncludesChecksWhenRequested()
     {
         var summary = Assert.IsType<Dictionary<string, object?>>(
-            HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Degraded),
+            HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Degraded, HealthStatus.Healthy),
                 "monitoring-evaluation", "1.0.0", includeChecks: true));
 
         var checks = Assert.IsType<Dictionary<string, HealthCheckEndpoint.HealthCheckSummaryEntry>>(summary["checks"]);

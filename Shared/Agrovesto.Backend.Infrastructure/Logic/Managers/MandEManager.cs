@@ -455,16 +455,26 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 //
                 if (dataSets == null) return null;
 
+                // Counts come from the repository's aggregate queries rather than from
+                // x.Fields / x.Records: the list query is only guaranteed to select the
+                // columns it needs, so the navigation collections can legitimately be
+                // empty (or null) on a materialised dataset.
                 // IsLocked is derived from RecordCount on the DTO, so only the counts
                 // need projecting here.
-                return dataSets.Select(x => new MandEDatasetListDto
+                var projected = new List<MandEDatasetListDto>(dataSets.Count());
+                foreach (var dataSet in dataSets)
                 {
-                    FieldCount = x.Fields.Count,
-                    Description = x.Description,
-                    Name = x.Name,
-                    RecordCount = x.Records.Count,
-                    Id = x.Id
-                }).ToList();
+                    projected.Add(new MandEDatasetListDto
+                    {
+                        Id = dataSet.Id,
+                        Name = dataSet.Name,
+                        Description = dataSet.Description,
+                        FieldCount = await _mandEServiceRepository.GetFieldCountAsync(dataSet.Id),
+                        RecordCount = await _mandEServiceRepository.GetRecordCountAsync(dataSet.Id)
+                    });
+                }
+
+                return projected;
             }
             catch (BaseException ex)
             {
@@ -958,11 +968,16 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 ? rows.GroupBy(r => r.TryGetValue(chart.GroupByKey!, out var key) ? Text(key) : null)
                 : rows.GroupBy(_ => "ALL");
 
-            return grouped.Select(g => new ChartDataPoint
-            {
-                X = g.Key ?? "ALL",
-                Y = g.Sum(r => Number(r, chart.YKey))
-            });
+            // Materialised on purpose: a deferred projection would only surface a
+            // malformed row when the caller enumerated it, which is not where the
+            // failure belongs.
+            return grouped
+                .Select(g => new ChartDataPoint
+                {
+                    X = g.Key ?? "ALL",
+                    Y = g.Sum(r => Number(r, chart.YKey))
+                })
+                .ToList();
         }
         //public async Task EnsureRoleAsync(long datasetId, string userId, string role)
         //{

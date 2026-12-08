@@ -37,7 +37,7 @@ public sealed class MandEChartManagerTests
     public async Task AggregateAsync_GroupsByKeyAndSumsValues()
     {
         var harness = new MandEManagerHarness();
-        var chart = new MandEChartDefinition { ChartType = "bar", XKey = "region", YKey = "total" };
+        var chart = new MandEChartDefinition { ChartType = "bar", XKey = "region", YKey = "total", GroupByKey = "region" };
         var records = new[]
         {
             Record("""{"region":"North","total":10}"""),
@@ -74,7 +74,7 @@ public sealed class MandEChartManagerTests
     public async Task AggregateAsync_ThrowsWhenValueIsNotNumeric()
     {
         var harness = new MandEManagerHarness();
-        var chart = new MandEChartDefinition { ChartType = "bar", XKey = "region", YKey = "total" };
+        var chart = new MandEChartDefinition { ChartType = "bar", XKey = "region", YKey = "total", GroupByKey = "region" };
 
         await Assert.ThrowsAnyAsync<Exception>(() =>
             harness.Manager.AggregateAsync(chart, [Record("""{"region":"North","total":"lots"}""")]));
