@@ -118,10 +118,17 @@ ENV DOTNET_RUNNING_IN_CONTAINER=true \
 # mounted log directory to 1654:1654 before starting the container:
 #     chown 1654:1654 "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"
 # so the process must run as that uid or Serilog cannot write to /app/logs.
+#
+# Both lookups are guarded because aspnet:*-jammy ALREADY owns gid 1654:
+# an unconditional `groupadd --gid 1654` fails the build with
+# "groupadd: GID '1654' already exists" (exit 4), which is exactly what
+# happened the first time this ran. Reuse what is there, create what is not.
 ########################################
 RUN set -eux; \
-    groupadd --gid 1654 appuser; \
-    useradd --uid 1654 --gid 1654 --no-create-home --shell /usr/sbin/nologin appuser; \
+    if ! getent group 1654 >/dev/null; then groupadd --gid 1654 appuser; fi; \
+    if ! getent passwd 1654 >/dev/null; then \
+      useradd --uid 1654 --gid 1654 --no-create-home --shell /usr/sbin/nologin appuser; \
+    fi; \
     mkdir -p /app/logs; \
     chown -R 1654:1654 /app /app/logs
 
