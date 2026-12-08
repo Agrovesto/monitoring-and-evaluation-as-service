@@ -166,9 +166,11 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
              ?? throw new Exception("Business does not exist");
 
-                // Validate sub-activity belongs to activity type
-                var sub = await _catalog.GetActivityTypesAsync(args.businessCode, args);
-               if(sub ==null)
+                // Validate the parent activity type actually exists. The previous
+                // check asked for a list, which is never null - so sub-activities
+                // were happily created against a non-existent parent.
+                var activityTypes = await _catalog.GetActivityTypesAsync(args.businessCode, args);
+                if (activityTypes is null || activityTypes.All(t => t.Id != args.Id))
                 {
                     throw new InvalidOperationException("Activity Type does not exist.");
                 }
@@ -452,13 +454,16 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 ///
                 //
                 if (dataSets == null) return null;
+
+                // IsLocked is derived from RecordCount on the DTO, so only the counts
+                // need projecting here.
                 return dataSets.Select(x => new MandEDatasetListDto
                 {
-                    FieldCount=x.Fields.Count,
-                    Description=x.Description,
-                    Name=x.Name,
-                    RecordCount=x.Records.Count,
-                    Id=x.Id
+                    FieldCount = x.Fields.Count,
+                    Description = x.Description,
+                    Name = x.Name,
+                    RecordCount = x.Records.Count,
+                    Id = x.Id
                 }).ToList();
             }
             catch (BaseException ex)
@@ -539,6 +544,15 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         {
             var fields = await _mandEServiceRepository.GetFieldByDatasetAsync(datasetId);
 
+            var datasetNames = (await _mandEServiceRepository.GetDataSetAsync(new ListQueryParams
+                                   {
+                                       Id = datasetId,
+                                       PageNumber = 1,
+                                       PageSize = 1
+                                   }))
+                               ?.ToDictionary(d => d.Id, d => d.Name)
+                               ?? new Dictionary<long, string>();
+
             return fields
                 .OrderBy(f => f.Order)
                 .Select(f => new MandEFieldDto(
@@ -552,7 +566,10 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     f.Order,
                     f.Options,
                     f.Label,
-                    f.MandEDataset.Name,
+                    // The navigation property is only populated by EF; the in-memory
+                    // repository hands back plain entities, so fall back to a lookup
+                    // instead of dereferencing null.
+                    f.MandEDataset?.Name ?? datasetNames.GetValueOrDefault(f.MandEDatasetId, string.Empty),
                     f.MandEDatasetId
                 ));
         }
@@ -702,7 +719,26 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 var existingData = JsonSerializer.Deserialize<Dictionary<string, object>>(record.DataJson)
                                    ?? new Dictionary<string, object>();
 
+                // Seed the numeric view with what the record already holds: computed
+                // fields are recalculated from all of their inputs, not just the ones
+                // this request happened to change.
                 var numericData = new Dictionary<string, decimal>();
+                foreach (var (existingKey, existingValue) in existingData)
+                {
+                    if (existingValue is JsonElement existingElement)
+                    {
+                        existingData[existingKey] = UnwrapJsonElement(existingElement);
+                        existingValue = existingData[existingKey]!;
+                    }
+
+                    if (existingValue is not null
+                        && decimal.TryParse(
+                            Convert.ToString(existingValue, CultureInfo.InvariantCulture),
+                            NumberStyles.Number, CultureInfo.InvariantCulture, out var numeric))
+                    {
+                        numericData[existingKey] = numeric;
+                    }
+                }
 
                 // 4. Merge updated fields
                 foreach (var field in fields)
@@ -779,6 +815,36 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 throw new Exception(ex.Message, ex);
             }
         }
+        /// <summary>Reads a JSON value as text, tolerating missing keys.</summary>
+        private static string? Text(JsonElement element) => element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => element.ToString()
+        };
+
+        /// <summary>
+        /// Reads a JSON value as a number for aggregation, throwing rather than
+        /// silently counting zero when the value cannot be interpreted.
+        /// </summary>
+        private static decimal Number(IReadOnlyDictionary<string, JsonElement> row, string key)
+        {
+            if (!row.TryGetValue(key, out var element))
+            {
+                throw new InvalidOperationException($"Cannot find column [{key}].");
+            }
+
+            return element.ValueKind switch
+            {
+                JsonValueKind.Number => element.GetDecimal(),
+                JsonValueKind.String when decimal.TryParse(
+                    element.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+                    => parsed,
+                _ => throw new InvalidOperationException(
+                    $"Value in column [{key}] is not numeric: {element.ValueKind}.")
+            };
+        }
+
         private static object? UnwrapJsonElement(JsonElement el)
         {
             return el.ValueKind switch
@@ -879,18 +945,22 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         MandEChartDefinition chart,
         IEnumerable<MandERecord> records)
         {
-            var rows = records.Select(r =>
-                JsonSerializer.Deserialize<Dictionary<string, object>>(r.DataJson)!
-            );
+            // Deserialising into Dictionary<string, object> yields JsonElement values,
+            // and JsonElement is not IConvertible, so Convert.ToDecimal used to throw
+            // "Unable to cast object of type 'System.Text.Json.JsonElement'".
+            var rows = records
+                .Select(r => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(r.DataJson)
+                             ?? new Dictionary<string, JsonElement>())
+                .ToList();
 
             var grouped = chart.GroupByKey != null
-                ? rows.GroupBy(r => r[chart.GroupByKey!]?.ToString())
-                : new[] { rows.GroupBy(_ => "ALL") }.SelectMany(x => x);
+                ? rows.GroupBy(r => r.TryGetValue(chart.GroupByKey!, out var key) ? Text(key) : null)
+                : rows.GroupBy(_ => "ALL");
 
             return grouped.Select(g => new ChartDataPoint
             {
-                X = g.Key!,
-                Y = g.Sum(r => Convert.ToDecimal(r[chart.YKey]))
+                X = g.Key ?? "ALL",
+                Y = g.Sum(r => Number(r, chart.YKey))
             });
         }
         //public async Task EnsureRoleAsync(long datasetId, string userId, string role)

@@ -2,6 +2,7 @@ using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Text.Json.Serialization;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 
@@ -74,18 +75,24 @@ public static class HealthCheckEndpoint
 
         if (includeChecks)
         {
+            // A named type, not an anonymous one: this is part of the probe's public
+            // JSON contract, and consumers (and tests) need to name it.
             payload["checks"] = report.Entries.ToDictionary(
                 entry => entry.Key,
-                entry => new
-                {
-                    status = entry.Value.Status.ToString(),
-                    description = entry.Value.Description,
-                    duration_ms = Math.Round(entry.Value.Duration.TotalMilliseconds, 1)
-                });
+                entry => new HealthCheckSummaryEntry(
+                    entry.Value.Status.ToString(),
+                    entry.Value.Description,
+                    Math.Round(entry.Value.Duration.TotalMilliseconds, 1)));
         }
 
         return payload;
     }
+
+    /// <summary>One entry in the <c>checks</c> map of a probe response.</summary>
+    public sealed record HealthCheckSummaryEntry(
+        [property: JsonPropertyName("status")] string Status,
+        [property: JsonPropertyName("description")] string? Description,
+        [property: JsonPropertyName("duration_ms")] double DurationMs);
 
     /// <summary>Determines the HTTP status code for a health status.</summary>
     public static int StatusCodeFor(HealthStatus status)
