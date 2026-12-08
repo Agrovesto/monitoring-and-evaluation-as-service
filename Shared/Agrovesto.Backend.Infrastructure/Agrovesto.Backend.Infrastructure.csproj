@@ -97,13 +97,18 @@
     PackageReference raises the floor for the whole solution. Nothing referenced
     these types directly, so this changes versions only, not APIs.
 
-    SixLabors.ImageSharp is deliberately NOT bumped here. It is a direct reference
-    (3.1.11) and does have High advisories, but every patched version in the 3.x
-    line (3.2.0 / 3.2.1) ships a SixLabors_ValidateLicense build target that fails
-    the build with "No Six Labors license found ... Please obtain a license from
-    https://sixlabors.com/pricing/". That is a commercial licensing decision, not
-    something a version bump can fix, so it is left at 3.1.11 and tracked
-    separately.
+    SixLabors.ImageSharp stays at 3.1.11 deliberately; this was decided, not overlooked.
+    It is a direct reference with High advisories, but every patched version in
+    the 3.x line (3.2.0 / 3.2.1) ships a SixLabors_ValidateLicense build target
+    that fails the build with "No Six Labors license found ... Please obtain a
+    license from https://sixlabors.com/pricing/". 3.2.0 is the only patch point,
+    so no licence-free version fixes these. 4.1.4 is the newest release if a
+    licence is ever obtained.
+
+    The Dependency Check gate in .github/workflows/dev.yml carries a matching,
+    narrow exception so this one package does not hold the whole pipeline red
+    forever. Any High or Critical from any other package still fails the build.
+    Revisit if a Community/Commercial Six Labors licence is acquired.
 
     Versions are the newest patch on the SAME major line the app already targets
     (net8.0). Do not jump these to 9.x/10.x/11.x to "tidy up": that changes the
