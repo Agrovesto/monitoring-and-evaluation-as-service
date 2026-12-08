@@ -8,8 +8,8 @@ tree is no longer used. Production ECS configuration remains under
 ## App and ports
 
 Staging deploys the `moneval-api` image from the existing `agrovesto-dev-nomaos`
-ECR repository. The blue container listens on **5013** and the green container
-on **5014**, both inside the container and bound to the EC2 loopback interface.
+ECR repository. The blue container listens on **5015** and the green container
+on **5016**, both inside the container and bound to the EC2 loopback interface.
 The workflow resolves the ECR tag to a SHA-256 digest and deploys the digest,
 not the moving `dev-latest` tag.
 

@@ -15,11 +15,11 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [[ "$APP_NAME" == moneval-api ]] || die "this staging workflow only supports APP_NAME=moneval-api"
 case "$DEPLOY_MODE" in deploy|rollback) ;; *) die "DEPLOY_MODE must be deploy or rollback" ;; esac
 
-BLUE_PORT="${BLUE_PORT:-5013}"
-GREEN_PORT="${GREEN_PORT:-5014}"
-[[ "$BLUE_PORT" == 5013 && "$GREEN_PORT" == 5014 ]] ||
-  die "moneval-api must use blue port 5013 and green port 5014"
-UPSTREAM_NAME=input_api
+BLUE_PORT="${BLUE_PORT:-5015}"
+GREEN_PORT="${GREEN_PORT:-5016}"
+[[ "$BLUE_PORT" == 5015 && "$GREEN_PORT" == 5016 ]] ||
+  die "moneval-api must use blue port 5015 and green port 5016"
+UPSTREAM_NAME=moneval_api
 NOMAOS_STATE_DIR="${NOMAOS_STATE_DIR:-/opt/nomaos}"
 APP_ENV_FILE="$NOMAOS_STATE_DIR/env/$APP_NAME.env"
 APP_ENV_JSON="$NOMAOS_STATE_DIR/env/$APP_NAME.json"
