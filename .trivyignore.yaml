@@ -1,3 +1,4 @@
+
 # Temporary, package-scoped exception for the intentionally pinned
 # SixLabors.ImageSharp 3.1.11 package.
 #
@@ -13,40 +14,43 @@ vulnerabilities:
       - pkg:nuget/SixLabors.ImageSharp@3.1.11
     paths:
       - app/Agrovesto.Backend.MonitoringEvaluation.API.deps.json
-    expired_at: "2027-03-16"
+    expired_at: "2027-03-16T00:00:00Z"
     statement: >-
       Accepted temporary exception: SixLabors.ImageSharp is pinned at 3.1.11
       because the available patched 3.x release requires a commercial license
       validation target. This exact package/CVE exception must be reassessed
       and removed or replaced before 2027-03-16.
+
   - id: CVE-2026-106113
     purls:
       - pkg:nuget/SixLabors.ImageSharp@3.1.11
     paths:
       - app/Agrovesto.Backend.MonitoringEvaluation.API.deps.json
-    expired_at: "2027-03-16"
+    expired_at: "2027-03-16T00:00:00Z"
     statement: >-
       Accepted temporary exception: SixLabors.ImageSharp is pinned at 3.1.11
       because the available patched 3.x release requires a commercial license
       validation target. This exact package/CVE exception must be reassessed
       and removed or replaced before 2027-03-16.
+
   - id: CVE-2026-106115
     purls:
       - pkg:nuget/SixLabors.ImageSharp@3.1.11
     paths:
       - app/Agrovesto.Backend.MonitoringEvaluation.API.deps.json
-    expired_at: "2027-03-16"
+    expired_at: "2027-03-16T00:00:00Z"
     statement: >-
       Accepted temporary exception: SixLabors.ImageSharp is pinned at 3.1.11
       because the available patched 3.x release requires a commercial license
       validation target. This exact package/CVE exception must be reassessed
       and removed or replaced before 2027-03-16.
+
   - id: CVE-2026-106118
     purls:
       - pkg:nuget/SixLabors.ImageSharp@3.1.11
     paths:
       - app/Agrovesto.Backend.MonitoringEvaluation.API.deps.json
-    expired_at: "2027-03-16"
+    expired_at: "2027-03-16T00:00:00Z"
     statement: >-
       Accepted temporary exception: SixLabors.ImageSharp is pinned at 3.1.11
       because the available patched 3.x release requires a commercial license
