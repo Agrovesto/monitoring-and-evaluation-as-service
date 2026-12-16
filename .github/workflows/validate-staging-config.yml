@@ -58,7 +58,7 @@ jobs:
           grep -Fq 'LIVE_PATH="/health/live"' .github/scripts/staging-deploy.sh
           grep -Fq -- '--env "GIT_SHA=$COMMIT_SHA"' .github/scripts/staging-deploy.sh
           ! grep -Eq 'input-api|input_api|5013|5014|agrovesto-dev-input' .github/workflows/staging.yml .github/scripts/staging-deploy.sh
-          grep -Fq 'FROM mcr.microsoft.com/dotnet/aspnet:8.0.33-jammy AS runtime' Dockerfile
+          grep -Fq 'FROM mcr.microsoft.com/dotnet/aspnet:8.0.34-jammy AS runtime' Dockerfile
 
           gate_block="$(sed -n '/name: Trivy image scan (gate)/,/name: Trivy image scan (JSON report)/p' .github/workflows/dev.yml)"
           if grep -q 'continue-on-error: true' <<< "$gate_block"; then

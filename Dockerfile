@@ -76,7 +76,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
 ########################################
 # STAGE 2 — RUNTIME
 ########################################
-FROM mcr.microsoft.com/dotnet/aspnet:8.0.33-jammy AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:8.0.34-jammy AS runtime
 
 ARG COMMIT_SHA=unknown
 ARG BUILD_VERSION=0.0.0
@@ -94,6 +94,7 @@ LABEL org.opencontainers.image.title="moneval-api" \
 # RUNTIME DEPENDENCIES
 ########################################
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
