@@ -5,20 +5,6 @@ on:
   push:
     branches: [staging]
   workflow_dispatch:
-    inputs:
-      action:
-        description: Deploy an ECR image or roll back to the other healthy slot
-        type: choice
-        options:
-          - deploy
-          - rollback
-        default: deploy
-        required: true
-      image_tag:
-        description: ECR tag to deploy (used only for action=deploy)
-        type: string
-        default: dev-latest
-        required: false
 
 concurrency:
   group: staging-moneval-api
@@ -60,7 +46,7 @@ jobs:
         id: mode
         env:
           EVENT_NAME: ${{ github.event_name }}
-          REQUESTED_ACTION: ${{ inputs.action }}
+          REQUESTED_ACTION: ${{ vars.STAGING_MONEVAL_API_ACTION }}
         run: |
           set -euo pipefail
 
@@ -110,7 +96,7 @@ jobs:
         if: steps.mode.outputs.mode == 'deploy'
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          SOURCE_TAG: ${{ inputs.image_tag || 'dev-latest' }}
+          SOURCE_TAG: ${{ vars.STAGING_MONEVAL_API_IMAGE_TAG || 'dev-latest' }}
         run: |
           set -euo pipefail
 
