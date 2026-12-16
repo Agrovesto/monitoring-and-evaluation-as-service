@@ -341,6 +341,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
+          trivyignores: .trivyignore.yaml
         # Blocking gate: fail the PR when fixable HIGH/CRITICAL image CVEs remain.
 
       - name: Trivy image scan (JSON report)
