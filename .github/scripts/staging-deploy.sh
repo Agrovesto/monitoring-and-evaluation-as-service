@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 # EC2-side staging deploy/rollback.
 # Invoked by .github/workflows/staging.yml through AWS SSM.
