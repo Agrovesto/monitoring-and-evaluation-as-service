@@ -249,17 +249,8 @@ jobs:
       - name: Restore
         run: dotnet restore "${{ env.SOLUTION_PATH }}"
 
-      - name: Build
-        run: dotnet build "${{ env.SOLUTION_PATH }}" -c Release --no-restore
-
-      - name: Test with coverage
-        id: tests
-        run: |
-          dotnet test "${{ env.TEST_PROJECT }}" -c Release --no-build \
-            --logger "trx;LogFileName=test-results.trx" \
-            --collect:"XPlat Code Coverage" \
-            --results-directory ./coverage \
-            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+      # SonarScanner for .NET must wrap the MSBuild invocation so its analyzers
+      # and build metadata are captured. Keep begin before build and end after tests.
       - name: SonarQube begin
         shell: bash
         run: |
@@ -276,6 +267,19 @@ jobs:
             /d:sonar.cs.vstest.reportsPaths="${GITHUB_WORKSPACE}/coverage/**/*.trx" \
             /d:sonar.exclusions="**/bin/**,**/obj/**,**/Migrations/**,**/*.md,**/wwwroot/**" \
             /d:sonar.coverage.exclusions="**/*Tests/**,**/Program.cs,**/Startup.cs"
+
+      - name: Build
+        run: dotnet build "${{ env.SOLUTION_PATH }}" -c Release --no-restore
+
+      - name: Test with coverage
+        id: tests
+        run: |
+          dotnet test "${{ env.TEST_PROJECT }}" -c Release --no-build \
+            --logger "trx;LogFileName=test-results.trx" \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./coverage \
+            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
       - name: SonarQube end
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
 
@@ -337,7 +341,8 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
+          trivyignores: .trivyignore.yaml
+        # Blocking gate: fail the PR when fixable HIGH/CRITICAL image CVEs remain.
 
       - name: Trivy image scan (JSON report)
         if: always()
