@@ -340,7 +340,7 @@ jobs:
             echo "=== Installed .NET runtimes ==="
             dotnet --list-runtimes
             echo "=== Installed OS security packages ==="
-            dpkg-query -W -f="${Package}=${Version}\\n" apt libapt-pkg6.0 libc6 libc-bin
+            dpkg-query -W -f="\${Package}\t\${Version}\n" apt libapt-pkg6.0 libc6 libc-bin
           '
 
       - name: Setup Trivy CLI for blocking scan
