@@ -1,0 +1,7 @@
+# Local secrets — appsettings*.json is committed on purpose (no credentials live there;
+# connection strings and JWT keys come from Vault). Anything local stays local.
+appsettings.Local.json
+appsettings.*.local.json
+logs/
+*.log
+aws-logger-errors.txt

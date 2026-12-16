@@ -1,0 +1,12 @@
+[build]
+src = ".."
+target = "Release"
+
+[test]
+collect = ["XPlat Code Coverage"]
+
+[coverage]
+# Only measure the service code; the shared platform projects are tested by the monolith.
+include = ["[Agrovesto.Backend.MonitoringEvaluation.API]*"]
+exclude = ["[*]Agrovesto.Backend.MonitoringEvaluation.API.Tests.*", "[xunit.*]*", "[Moq]*"]
+skip-test-classes = true

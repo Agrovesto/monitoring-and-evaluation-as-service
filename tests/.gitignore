@@ -1,0 +1,8 @@
+# Test output — never commit
+TestResults/
+coverage/
+coverage*.xml
+coverage*.json
+*.trx
+*.coverage
+*.coveragexml

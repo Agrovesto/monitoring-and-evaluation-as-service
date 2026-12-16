@@ -90,6 +90,52 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="7.1.2" />
   </ItemGroup>
 
+  <!--
+    Transitive dependencies pinned forward to clear High-severity NuGet advisories
+    flagged by the Dependency Check job. Every one of these arrives indirectly, so
+    NuGet was free to resolve an older, vulnerable version; an explicit
+    PackageReference raises the floor for the whole solution. Nothing referenced
+    these types directly, so this changes versions only, not APIs.
+
+    SixLabors.ImageSharp stays at 3.1.11 deliberately; this was decided, not overlooked.
+    It is a direct reference with High advisories, but every patched version in
+    the 3.x line (3.2.0 / 3.2.1) ships a SixLabors_ValidateLicense build target
+    that fails the build with "No Six Labors license found ... Please obtain a
+    license from https://sixlabors.com/pricing/". 3.2.0 is the only patch point,
+    so no licence-free version fixes these. 4.1.4 is the newest release if a
+    licence is ever obtained.
+
+    The Dependency Check gate in .github/workflows/dev.yml carries a matching,
+    narrow exception so this one package does not hold the whole pipeline red
+    forever. Any High or Critical from any other package still fails the build.
+    Revisit if a Community/Commercial Six Labors licence is acquired.
+
+    Versions are the newest patch on the SAME major line the app already targets
+    (net8.0). Do not jump these to 9.x/10.x/11.x to "tidy up": that changes the
+    API surface and is a separate, deliberate upgrade.
+
+      Npgsql 8.0.0                          -> 8.0.9    CVE-2024-32655 (SQL injection)
+      Microsoft.Extensions.Caching.Memory
+       8.0.0                                -> 8.0.1    CVE-2024-43483
+      System.Text.Json 8.0.0                -> 8.0.6    CVE-2024-30105
+      System.Security.Cryptography.Pkcs
+       8.0.1                                -> 8.0.2    CVE-2026-84008
+      System.Security.Cryptography.Xml
+       8.0.2                                -> 8.0.5    CVE-2026-33116
+      System.Formats.Asn1 5.0.0             -> 8.0.2    CVE-2024-38095
+      System.Text.RegularExpressions
+       4.3.0                                -> 4.3.1    CVE-2019-0820
+  -->
+  <ItemGroup Label="Security pins (transitive)">
+    <PackageReference Include="Npgsql" Version="8.0.9" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="8.0.1" />
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="8.0.5" />
+    <PackageReference Include="System.Formats.Asn1" Version="8.0.2" />
+    <PackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
+  </ItemGroup>
+
   <ItemGroup>
     <PublishReadyToRunExclude Include="Pomelo.EntityFrameworkCore.MySql.dll" />
   </ItemGroup>
