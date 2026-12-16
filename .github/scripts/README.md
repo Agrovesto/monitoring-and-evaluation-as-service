@@ -1,67 +1,104 @@
-# EC2 staging release
+# Moneval API staging release
 
-The staging workflow is `.github/workflows/staging.yml`; it sends the small
-EC2-side command in `staging-deploy.sh` through SSM. The old root `deploy/`
-tree is no longer used. Production ECS configuration remains under
-`.github/ecs/`.
+The staging release workflow is `.github/workflows/staging.yml`. It uses the
+runner-side SSM helper `.github/scripts/staging-ssm-command.sh` to validate
+AWS/EC2/SSM readiness and execute the EC2-side blue/green release script
+`.github/scripts/staging-deploy.sh`. The old root `deploy/` tree is not used
+by this workflow. Production ECS configuration remains under `.github/ecs/`.
 
-## App and ports
+## Service identity and ports
 
-Staging deploys the `moneval-api` image from the existing `agrovesto-dev-nomaos`
-ECR repository. The blue container listens on **5015** and the green container
-on **5016**, both inside the container and bound to the EC2 loopback interface.
-The workflow resolves the ECR tag to a SHA-256 digest and deploys the digest,
-not the moving `dev-latest` tag.
+| Setting | Value |
+|---|---|
+| Application | `moneval-api` |
+| AWS region | `eu-west-1` |
+| ECR repository | `agrovesto-dev-moneval` |
+| EC2 instance selector | `Name=agrovesto-dev-os-apps` |
+| Blue slot | `5015` |
+| Green slot | `5016` |
+| Nginx upstream map | `moneval_api_backend` |
+| Nginx upstream file | `/opt/nomaos/nginx/upstreams/moneval_api.conf` |
+| Edge health host | `dev-moneval-api.nomaos.com` |
 
-Configure the GitHub Environment named `dev` with the `AWS_DEPLOY_ROLE_ARN`
-secret. Its OIDC role needs `ec2:DescribeInstances`, ECR image-description and
-authentication permissions, plus `ssm:SendCommand` and
-`ssm:GetCommandInvocation`. The EC2 instance profile needs SSM Agent access and
-ECR pull permissions.
+The workflow resolves the selected ECR tag (by default `dev-latest`) to a
+SHA-256 image digest and deploys the immutable digest, not the moving tag.
 
-The EC2 host must be prepared with:
+## GitHub configuration
 
-- Docker and AWS CLI, with an instance profile that can pull from the ECR
+Create or use the GitHub Environment named `dev` and configure the
+`AWS_DEPLOY_ROLE_ARN` secret for GitHub Actions OIDC. The role must allow:
+
+- `sts:GetCallerIdentity`;
+- `ec2:DescribeInstances`;
+- `ssm:DescribeInstanceInformation`, `ssm:SendCommand`, and
+  `ssm:GetCommandInvocation`;
+- ECR authentication and image description (`ecr:GetAuthorizationToken`,
+  `ecr:DescribeImages`).
+
+The EC2 instance profile must allow SSM Agent connectivity and ECR image pulls.
+Do not use the GitHub Actions OIDC deploy role as the application's runtime
+role. The application gets AWS credentials from the EC2 instance profile.
+
+The optional GitHub Environment variable `HEALTH_URL` enables an external
+post-cutover health check. When it is configured and fails after a successful
+SSM deployment, the workflow automatically sends a rollback command and still
+reports the release as failed. Without `HEALTH_URL`, the in-host health checks
+remain the release gate. Do not put Vault credentials or other secrets in
+workflow inputs or variables.
+
+## EC2 host prerequisites
+
+The target EC2 instance must be running and registered as an online SSM managed
+node. It must have:
+
+- Docker, AWS CLI, `curl`, `wget`, `python3`, and access to the configured ECR
   repository;
 - Docker networks `nomaos_edge` and `nomaos_data`;
-- a running `agrovesto-nginx` container on `nomaos_edge`, configured to include
-  `/opt/nomaos/nginx/upstreams/*.conf` and route the `moneval-api` vhost through
-  `$input_api_backend`;
-- `/opt/nomaos/env/moneval-api.env`, preferably, or the supported flat-scalar
-  JSON file `/opt/nomaos/env/moneval-api.json`. Both contain the application
-  runtime settings (Vault AppRole, database, and other required values). The
-  staging command normalizes either format into a temporary Docker env file;
-  keep the source file root-owned and mode `0600`. Do not put secrets in
-  GitHub workflow inputs.
+- a running `agrovesto-nginx` container attached to `nomaos_edge`;
+- Nginx configuration that includes
+  `/opt/nomaos/nginx/upstreams/*.conf` and routes the Moneval vhost through
+  `$moneval_api_backend`;
+- the runtime environment file
+  `/opt/nomaos/env/moneval-api.env`, or the supported flat-scalar JSON file
+  `/opt/nomaos/env/moneval-api.json`.
 
-The app container joins both Docker networks, reads its runtime settings from
-that EC2-side env file, and gets `ASPNETCORE_ENVIRONMENT=Staging` from the
-workflow. It uses the image health check (`/health/live`) plus host and Nginx
-readiness checks (`/health/ready`) before Nginx traffic is switched.
+Keep the runtime environment file root-owned with mode `0600`. It must contain
+non-empty `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID`, plus the
+database connection string as either `DB_CONNECTION_STRING` or
+`ConnectionStrings__DefaultConnection`. The deploy script normalizes legacy
+keys including `DB_CONNECTION_STRING`, `VAULT_SECRET_PATH`,
+`VAULT_MOUNT_POINT`, `VAULT_ENVIRONMENT`, `VAULT_SERVICE_NAME`,
+`VAULT_ENABLED`, and `REDIS_CONNECTION_STRING` into the corresponding
+.NET configuration keys. Values must be scalar; multiline and duplicate
+normalized keys are rejected.
+
+The Moneval application supplies its staging Vault path in
+`appsettings.Staging.json` (`moneval/staging/appsetting`). The host-side
+runtime file supplies AppRole credentials and required database configuration.
+The deployment container receives `ASPNETCORE_ENVIRONMENT=Staging`,
+`COMMIT_SHA`, and `GIT_SHA`. Its container liveness check uses
+`/health/live`; the deploy script separately checks `/health/ready` from the
+EC2 host and from Nginx before switching traffic.
 
 ## Deploy and rollback
 
-- Pushes to `staging` deploy the latest `dev-latest` image, resolved to an
-  immutable ECR digest.
-- `workflow_dispatch` offers `action=deploy` or `action=rollback`; a manual
-  deploy can select an ECR tag with `image_tag`.
-- A failed candidate health check leaves the active upstream unchanged. If the
-  post-switch edge check fails, the workflow restores the previous upstream
+- Pushes to `staging` deploy `dev-latest`, resolved to an immutable ECR digest.
+- `workflow_dispatch` supports `action=deploy` or `action=rollback`; a manual
+  deploy can select an ECR `image_tag`.
+- Before sending a command, the helper validates the AWS caller identity, the
+  EC2 instance state, and that SSM reports the node as online.
+- A deployment creates and validates the inactive slot while the active slot
+  continues serving. It checks Docker health, application readiness, Nginx
+  reachability, and the edge health endpoint before committing the upstream
   and active-slot state.
-- After a successful cutover the previous slot is stopped and removed, and its
-  now-unreferenced image is pruned. Only one slot runs at a time: the other one
-  waits idle on its port for the next release, and the next deploy always goes
-  into it. Logs for the retired slot stay on the host under
-  `$NOMAOS_STATE_DIR/logs/$APP_NAME/<slot>` and are reused by the next deploy
-  to that slot.
-- This means a release cannot be rolled back to the immediately previous slot:
-  it is gone. Downtime is still protected where it matters, because a candidate
-  that fails its health check before cutover leaves the serving slot untouched.
-- `action=rollback` converges rather than reverts. It starts the other slot from
-  the image it was last created with and moves traffic to it; it does not fetch
-  a new image. With the other slot already retired, it fails with "rollback
-  target ... is not present"; use `action=deploy` with a known-good `image_tag`
-  instead.
+- The previous slot remains running after a successful cutover so a manual or
+  workflow-triggered rollback can switch traffic back to it.
+- If candidate validation fails, Nginx remains on the active slot. If the
+  cutover or edge check fails, the deploy script restores the previous Nginx
+  upstream and active-slot state and removes the failed candidate.
+- Runtime settings stay on the EC2 host; no credentials are passed as workflow
+  inputs. The workflow transfers only the deployment script and non-secret
+  release metadata through SSM.
 
-The production ECS task-definition template and its configuration notes are in
+The production ECS task-definition template and deployment notes are in
 `.github/ecs/`.
