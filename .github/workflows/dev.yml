@@ -331,6 +331,37 @@ jobs:
           cache-from: type=gha,scope=amd64
           cache-to: type=gha,scope=amd64,mode=max
 
+      - name: Inspect runtime image packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --user 0 --entrypoint /bin/bash "${APP_NAME}:pr-scan" -c '
+            set -euo pipefail
+            echo "=== Installed .NET runtimes ==="
+            dotnet --list-runtimes
+            echo "=== Installed OS security packages ==="
+            dpkg-query -W -f="${Package}=${Version}\\n" apt libapt-pkg6.0 libc6 libc-bin
+          '
+
+      - name: Setup Trivy CLI for blocking scan
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        with:
+          version: v0.70.0
+
+      - name: Enforce blocking Trivy image scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          trivy --version
+          trivy image \
+            --scanners vuln \
+            --vuln-type os,library \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --ignorefile .trivyignore.yaml \
+            --exit-code 1 \
+            "${APP_NAME}:pr-scan"
+
       - name: Trivy image scan (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
