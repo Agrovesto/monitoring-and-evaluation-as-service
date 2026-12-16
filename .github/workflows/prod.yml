@@ -1,0 +1,219 @@
+name: Production - Build and Deploy to ECS
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: production-moneval-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test .NET solution
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          # Must match global.json, which pins 8.0.423 with "rollForward": "disable".
+          dotnet-version: 8.0.423
+
+      - name: Restore
+        run: dotnet restore Nomaos.MonitoringEvaluation.sln
+
+      - name: Build and test solution
+        run: >-
+          dotnet test
+          Nomaos.MonitoringEvaluation.sln
+          --configuration Release
+          --no-restore
+          --logger "trx;LogFileName=moneval-tests.trx"
+
+  deploy:
+    name: Build image and deploy ECS service
+    needs: test
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-west-1
+      ECR_REPOSITORY: ${{ vars.PROD_ECR_REPOSITORY }}
+      ECS_CLUSTER: ${{ vars.PROD_ECS_CLUSTER }}
+      ECS_SERVICE: ${{ vars.PROD_ECS_SERVICE }}
+      ECS_TASK_FAMILY: ${{ vars.PROD_ECS_TASK_FAMILY || 'moneval-prod' }}
+      ECS_EXECUTION_ROLE_ARN: ${{ vars.ECS_EXECUTION_ROLE_ARN || vars.PROD_ECS_EXECUTION_ROLE_ARN }}
+      ECS_TASK_ROLE_ARN: ${{ vars.ECS_TASK_ROLE_ARN || vars.PROD_ECS_TASK_ROLE_ARN }}
+      ECS_LOG_GROUP: ${{ vars.PROD_ECS_LOG_GROUP || '/ecs/moneval-prod' }}
+      VAULT_ADDR_SECRET_ARN: ${{ vars.PROD_VAULT_ADDR_SECRET_ARN }}
+      VAULT_ROLE_ID_SECRET_ARN: ${{ vars.PROD_VAULT_ROLE_ID_SECRET_ARN }}
+      VAULT_SECRET_ID_SECRET_ARN: ${{ vars.PROD_VAULT_SECRET_ID_SECRET_ARN }}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.PROD_OTEL_EXPORTER_OTLP_ENDPOINT || 'http://alloy.monitoring.internal:4318' }}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${{ vars.PROD_OTEL_EXPORTER_OTLP_PROTOCOL || 'http/protobuf' }}
+      OTEL_TRACE_SAMPLING_RATIO: ${{ vars.PROD_OTEL_TRACE_SAMPLING_RATIO || '0.1' }}
+      OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN: ${{ vars.PROD_OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate production configuration
+        shell: bash
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          required=(
+            AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE
+            ECS_EXECUTION_ROLE_ARN ECS_TASK_ROLE_ARN
+            VAULT_ADDR_SECRET_ARN VAULT_ROLE_ID_SECRET_ARN VAULT_SECRET_ID_SECRET_ARN
+          )
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Set the required GitHub production environment configuration ${name}."
+              exit 1
+            fi
+          done
+          test -f .github/ecs/task-definition.template.json
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v6.0.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@f2e9fc6c2b355c1890b65e6f6f0e2ac3e6e22f78 # v2.1.2
+
+      - name: Build and push image
+        id: image
+        shell: bash
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          image_uri="${REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
+          docker build --pull \
+            --build-arg "COMMIT_SHA=${GITHUB_SHA}" \
+            --build-arg "BUILD_VERSION=${GITHUB_RUN_NUMBER}" \
+            --build-arg "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --tag "$image_uri" \
+            --tag "${REGISTRY}/${ECR_REPOSITORY}:prod-latest" \
+            .
+          docker push "$image_uri"
+          docker push "${REGISTRY}/${ECR_REPOSITORY}:prod-latest"
+          echo "image_uri=${image_uri}" >> "$GITHUB_OUTPUT"
+
+      - name: Render Fargate task definition
+        id: task-definition
+        shell: bash
+        env:
+          IMAGE_URI: ${{ steps.image.outputs.image_uri }}
+        run: |
+          set -euo pipefail
+          jq \
+            --arg family "$ECS_TASK_FAMILY" \
+            --arg executionRoleArn "$ECS_EXECUTION_ROLE_ARN" \
+            --arg taskRoleArn "$ECS_TASK_ROLE_ARN" \
+            --arg image "$IMAGE_URI" \
+            --arg region "$AWS_REGION" \
+            --arg logGroup "$ECS_LOG_GROUP" \
+            --arg vaultAddressArn "$VAULT_ADDR_SECRET_ARN" \
+            --arg vaultRoleArn "$VAULT_ROLE_ID_SECRET_ARN" \
+            --arg vaultSecretArn "$VAULT_SECRET_ID_SECRET_ARN" \
+            --arg otlpEndpoint "$OTEL_EXPORTER_OTLP_ENDPOINT" \
+            --arg otlpProtocol "$OTEL_EXPORTER_OTLP_PROTOCOL" \
+            --arg samplingRatio "$OTEL_TRACE_SAMPLING_RATIO" \
+            '
+              .family = $family
+              | .executionRoleArn = $executionRoleArn
+              | .taskRoleArn = $taskRoleArn
+              | .containerDefinitions |= map(
+                  if .name == "moneval" then
+                    .image = $image
+                    | .environment |= map(
+                        if .name == "AWS_REGION" then .value = $region
+                        elif .name == "OTEL_EXPORTER_OTLP_ENDPOINT" then .value = $otlpEndpoint
+                        elif .name == "OTEL_EXPORTER_OTLP_PROTOCOL" then .value = $otlpProtocol
+                        elif .name == "OTEL_TRACES_SAMPLER_ARG" then .value = $samplingRatio
+                        else . end)
+                    | .secrets |= map(
+                        if .name == "VAULT_ADDR" then .valueFrom = $vaultAddressArn
+                        elif .name == "VAULT_ROLE_ID" then .valueFrom = $vaultRoleArn
+                        elif .name == "VAULT_SECRET_ID" then .valueFrom = $vaultSecretArn
+                        else . end)
+                    | .logConfiguration.options["awslogs-region"] = $region
+                    | .logConfiguration.options["awslogs-group"] = $logGroup
+                  else . end)
+            ' .github/ecs/task-definition.template.json > /tmp/moneval-task-definition.json
+
+          if [[ -n "${OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN:-}" ]]; then
+            jq --arg headersArn "$OTEL_EXPORTER_OTLP_HEADERS_SECRET_ARN" \
+              '.containerDefinitions |= map(
+                if .name == "moneval" then
+                  .secrets += [{"name":"OTEL_EXPORTER_OTLP_HEADERS","valueFrom":$headersArn}]
+                else . end)' \
+              /tmp/moneval-task-definition.json > /tmp/moneval-task-definition.with-headers.json
+            mv /tmp/moneval-task-definition.with-headers.json /tmp/moneval-task-definition.json
+          fi
+
+          echo "path=/tmp/moneval-task-definition.json" >> "$GITHUB_OUTPUT"
+
+      - name: Register task definition
+        id: register-task-definition
+        env:
+          TASK_DEFINITION_PATH: ${{ steps.task-definition.outputs.path }}
+        run: |
+          set -euo pipefail
+          task_definition_arn=$(aws ecs register-task-definition \
+            --cli-input-json "file://${TASK_DEFINITION_PATH}" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+          echo "arn=${task_definition_arn}" >> "$GITHUB_OUTPUT"
+
+      - name: Update ECS service and wait for stability
+        env:
+          TASK_DEFINITION_ARN: ${{ steps.register-task-definition.outputs.arn }}
+        run: |
+          set -euo pipefail
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --task-definition "$TASK_DEFINITION_ARN" >/dev/null
+          aws ecs wait services-stable \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE"
+
+      - name: Deployment summary
+        if: always()
+        env:
+          IMAGE_URI: ${{ steps.image.outputs.image_uri }}
+          TASK_DEFINITION_ARN: ${{ steps.register-task-definition.outputs.arn }}
+        run: |
+          {
+            echo "## moneval Financing production deployment"
+            echo ""
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Branch | ${GITHUB_REF_NAME} |"
+            echo "| Region | ${AWS_REGION} |"
+            echo "| ECS cluster/service | ${ECS_CLUSTER}/${ECS_SERVICE} |"
+            echo "| Image | ${IMAGE_URI:-not-built} |"
+            echo "| Task definition | ${TASK_DEFINITION_ARN:-not-registered} |"
+          } >> "$GITHUB_STEP_SUMMARY"

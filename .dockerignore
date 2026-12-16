@@ -1,0 +1,40 @@
+# Keep the build context to source only. Without this, a developer running
+# `dotnet build` locally sends bin/ and obj/ into the context, and the final
+# COPY can overwrite the container's own publish output.
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/.idea/
+**/TestResults/
+**/coverage*.xml
+**/coverage*.json
+**/*.user
+**/*.suo
+**/logs/
+**/*.log
+
+.git/
+.github/
+.gitignore
+.gitattributes
+
+# Deployment tooling is not part of the image.
+deploy/
+docs/
+*.md
+!Agrovesto.Backend.MonitoringEvaluation.API/README.md
+
+# Local secrets and environment files must never enter an image layer.
+**/.env
+**/.env.*
+**/appsettings.Local.json
+**/appsettings.Development.json
+**/secrets.json
+# A Google service-account key that is tracked in the shared project. This service
+# never reads it (no GoogleDrive:CredentialsPath is configured, and no csproj lists
+# it as content), so it must not be baked into an image layer either way.
+**/googledrive.json
+**/*.pfx
+**/*.pem
+**/*.key

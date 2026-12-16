@@ -60,21 +60,32 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Services.MandE
             string formula,
             Dictionary<string, string> computed)
         {
-            var visited = new HashSet<string>();
+            // 'visiting' tracks the current DFS path, 'visited' everything already proven
+            // cycle-free. A diamond (a -> b, a -> c, b -> d, c -> d) is legal and must not
+            // be reported as circular; only revisiting a node on the current path is a cycle.
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var stack = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             void Visit(string key)
             {
-                if (!computed.ContainsKey(key)) return;
-                if (!visited.Add(key))
+                if (string.IsNullOrEmpty(key))
+                    return;
+
+                if (stack.Contains(key))
                     throw new InvalidOperationException("Circular formula dependency detected.");
 
-                var deps = Regex.Matches(computed[key], @"\b[a-zA-Z_]\w*\b")
-                    .Select(m => m.Value);
+                if (!visited.Add(key) || !computed.TryGetValue(key, out var expression))
+                    return;
 
-                foreach (var dep in deps)
+                stack.Add(key);
+
+                foreach (var dep in Regex.Matches(expression!, @"\b[a-zA-Z_]\w*\b").Select(m => m.Value))
                     Visit(dep);
+
+                stack.Remove(key);
             }
 
+            // Validate the new/updated expression through the same path.
             computed[newKey] = formula;
             Visit(newKey);
         }

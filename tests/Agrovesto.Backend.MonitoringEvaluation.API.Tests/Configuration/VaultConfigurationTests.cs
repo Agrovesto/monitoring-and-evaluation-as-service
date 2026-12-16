@@ -1,0 +1,269 @@
+using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
+using Microsoft.Extensions.Configuration;
+
+namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
+
+/// <summary>
+/// Vault wiring is easy to get subtly wrong (path double-mounting, env precedence bug,
+/// silently missing keys). These tests pin that contract without talking to a real Vault.
+/// </summary>
+public sealed class VaultConfigurationTests
+{
+    [Fact]
+    public void Flatten_NestsObjectsIntoColonSeparatedKeys()
+    {
+        var source = new Dictionary<string, object>
+        {
+            ["Jwt"] = new Dictionary<string, object>
+            {
+                ["Key"] = "super-secret",
+                ["Issuer"] = "nomaos",
+                ["Audience"] = "nomaos-clients"
+            }
+        };
+
+        var flattened = ConfigurationFlattener.Flatten(source);
+
+        Assert.Equal("super-secret", flattened["Jwt:Key"]);
+        Assert.Equal("nomaos", flattened["Jwt:Issuer"]);
+        Assert.Equal("nomaos-clients", flattened["Jwt:Audience"]);
+    }
+
+    [Fact]
+    public void Flatten_MapsConnectionStringKey()
+    {
+        var source = new Dictionary<string, object>
+        {
+            ["ConnectionStrings"] = new Dictionary<string, object>
+            {
+                ["DefaultConnection"] = "Server=.;Database=moneval;Trusted_Connection=True;"
+            }
+        };
+
+        var flattened = ConfigurationFlattener.Flatten(source);
+
+        Assert.Equal("Server=.;Database=moneval;Trusted_Connection=True;",
+            flattened["ConnectionStrings:DefaultConnection"]);
+    }
+
+    [Fact]
+    public void Flatten_ConvertsBooleansAndNumbers()
+    {
+        var source = new Dictionary<string, object>
+        {
+            ["Feature"] = new Dictionary<string, object>
+            {
+                ["Enabled"] = true,
+                ["Disabled"] = false,
+                ["Retries"] = 3
+            }
+        };
+
+        var flattened = ConfigurationFlattener.Flatten(source);
+
+        Assert.Equal("true", flattened["Feature:Enabled"]);
+        Assert.Equal("false", flattened["Feature:Disabled"]);
+        Assert.Equal("3", flattened["Feature:Retries"]);
+    }
+
+    [Fact]
+    public void Flatten_IndexesArrays()
+    {
+        var source = new Dictionary<string, object>
+        {
+            ["CorsOrigins"] = new List<object> { "https://a.example", "https://b.example" }
+        };
+
+        var flattened = ConfigurationFlattener.Flatten(source);
+
+        Assert.Equal("https://a.example", flattened["CorsOrigins:0"]);
+        Assert.Equal("https://b.example", flattened["CorsOrigins:1"]);
+    }
+
+    [Fact]
+    public void MergeSecrets_DoesNotOverrideExistingValues()
+    {
+        // ConfigurationManager, as the host uses: MergeSecrets must mutate the live
+        // configuration, so a root from ConfigurationBuilder will not do.
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jwt:Key"] = "from-environment"
+        });
+
+        configuration.MergeSecrets(new Dictionary<string, string?>
+        {
+            ["Jwt:Key"] = "from-vault",
+            ["Jwt:Issuer"] = "nomaos"
+        });
+
+        Assert.Equal("from-environment", configuration["Jwt:Key"]);
+        Assert.Equal("nomaos", configuration["Jwt:Issuer"]);
+    }
+
+    [Fact]
+    public void MergeSecrets_AddsEverythingWhenConfigurationIsEmpty()
+    {
+        var configuration = new ConfigurationManager();
+
+        configuration.MergeSecrets(new Dictionary<string, string?>
+        {
+            ["Jwt:Key"] = "vault-key",
+            ["OpenTelemetry:Endpoint"] = "http://collector:4317"
+        });
+
+        Assert.Equal("vault-key", configuration["Jwt:Key"]);
+        Assert.Equal("http://collector:4317", configuration["OpenTelemetry:Endpoint"]);
+    }
+
+    [Theory]
+    [InlineData("moneval/staging/appsetting", "moneval/staging/appsetting")]
+    [InlineData("/moneval/dev/appsetting", "moneval/dev/appsetting")]
+    [InlineData("kv/moneval/prod/appsetting", "moneval/prod/appsetting")]
+    public void SecretPath_NeverDoubleMountsTheMountPoint(string configured, string expected)
+    {
+        // Mirrors the normalisation in VaultConfigurationExtensions.ReadSecretAsync.
+        const string mount = "kv";
+        var path = configured.TrimStart('/');
+        if (path.StartsWith(mount + "/", StringComparison.OrdinalIgnoreCase))
+        {
+            path = path[(mount.Length + 1)..];
+        }
+
+        Assert.Equal(expected, path);
+    }
+
+    [Fact]
+    public void ApplyEnvironmentOverrides_FillsBlankValuesFromEnvironment()
+    {
+        var originalUri = Environment.GetEnvironmentVariable("VAULT_ADDR");
+        try
+        {
+            Environment.SetEnvironmentVariable("VAULT_ADDR", "https://vault.example:8200");
+            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsetting" };
+
+            VaultConfigurationExtensions.ApplyEnvironmentOverrides(options);
+
+            Assert.Equal("https://vault.example:8200", options.Uri);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("VAULT_ADDR", originalUri);
+        }
+    }
+
+    [Fact]
+    public void ApplyEnvironmentOverrides_KeepsExplicitConfiguration()
+    {
+        var originalUri = Environment.GetEnvironmentVariable("VAULT_ADDR");
+        try
+        {
+            Environment.SetEnvironmentVariable("VAULT_ADDR", "https://env.example:8200");
+            var options = new VaultOptions { Uri = "https://explicit.example:8200" };
+
+            VaultConfigurationExtensions.ApplyEnvironmentOverrides(options);
+
+            Assert.Equal("https://explicit.example:8200", options.Uri);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("VAULT_ADDR", originalUri);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void IsConfigured_RequiresUriPathAndCredentials(bool withCredentials, bool expected)
+    {
+        var options = new VaultOptions
+        {
+            Uri = "https://vault.example:8200",
+            SecretPath = "moneval/dev/appsetting",
+            Token = withCredentials ? "token" : string.Empty,
+            RoleId = string.Empty,
+            SecretId = string.Empty
+        };
+
+        Assert.Equal(expected, options.IsConfigured);
+    }
+
+    [Fact]
+    public void IsConfigured_FalseWhenPathMissing()
+    {
+        var options = new VaultOptions { Uri = "https://vault.example:8200", Token = "token" };
+
+        Assert.False(options.IsConfigured);
+    }
+
+    [Fact]
+    public void RequiredKeys_AreSplitAndTrimmed()
+    {
+        var options = new VaultOptions
+        {
+            RequiredKeys = " Jwt:Key ; ConnectionStrings:DefaultConnection ;; "
+        };
+
+        Assert.Equal(["Jwt:Key", "ConnectionStrings:DefaultConnection"], options.RequiredKeysArray);
+    }
+
+    [Fact]
+    public void RequiredKeyValidator_ReportsMissingKeys()
+    {
+        var configuration = TestConfiguration.With(("Jwt:Key", "present"));
+
+        var missing = RequiredKeyValidator.FindMissing(configuration,
+            ["Jwt:Key", "ConnectionStrings:DefaultConnection"]);
+
+        Assert.Equal(["ConnectionStrings:DefaultConnection"], missing);
+    }
+
+    [Fact]
+    public void RequiredKeyValidator_ThrowsListingMissingKeys()
+    {
+        var configuration = TestConfiguration.Empty();
+
+        var exception = Assert.Throws<VaultConfigurationException>(() =>
+            RequiredKeyValidator.EnsurePresent(configuration, ["Jwt:Key"]));
+
+        Assert.Contains("Jwt:Key", exception.Message);
+        Assert.Contains("moneval", exception.Message);
+    }
+
+    [Fact]
+    public void RequiredKeyValidator_PassesWhenAllPresent()
+    {
+        var configuration = TestConfiguration.With(("Jwt:Key", "x"), ("ConnectionStrings:DefaultConnection", "y"));
+
+        var exception = Record.Exception(() =>
+            RequiredKeyValidator.EnsurePresent(configuration, ["Jwt:Key", "ConnectionStrings:DefaultConnection"]));
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void FirstValue_ReturnsFirstNonEmptyCandidate()
+    {
+        var configuration = TestConfiguration.With(("A", ""), ("B", " "), ("C", "chosen"));
+
+        Assert.Equal("chosen", configuration.FirstValue("A", "B", "C"));
+    }
+
+    [Fact]
+    public void SecretConfigurationProvider_ReplaceRefreshesValues()
+    {
+        var provider = new SecretConfigurationProvider("", new Dictionary<string, string?>
+        {
+            ["Jwt:Key"] = "v1"
+        });
+
+        provider.Load();
+        Assert.True(provider.TryGet("Jwt:Key", out var before));
+        Assert.Equal("v1", before);
+
+        provider.Replace(new Dictionary<string, string?> { ["Jwt:Key"] = "v2" });
+
+        Assert.True(provider.TryGet("Jwt:Key", out var after));
+        Assert.Equal("v2", after);
+    }
+}

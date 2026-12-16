@@ -14,10 +14,13 @@ using DocumentFormat.OpenXml.Wordprocessing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Agrovesto.Backend.Core.Diagnostics;
 
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Formats.Asn1;
 using System.Globalization;
 using System.Linq;
@@ -62,6 +65,20 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
     public class MandEActivityManager : IMandEActivityManager
     {
+        // The service's activity source and instruments live in one place,
+        // MonevalMeters. A second Meter with the same name published duplicate
+        // instruments under the same names, so consumers saw each series twice.
+        private static readonly ActivitySource Telemetry = MonevalMeters.ActivitySource;
+
+        private static void Tag(Activity? activity, ListQueryParams args)
+        {
+            if (activity is null) return;
+            activity.SetTag("moneval.business_code", args.businessCode);
+            if (!string.IsNullOrWhiteSpace(args.organizationCode))
+            {
+                activity.SetTag("moneval.organization_code", args.organizationCode);
+            }
+        }
         private readonly IFarmerRepository _farmerRepository;
         private readonly IMandERepositories _catalog;
         private readonly IActivityEntryRepository _entries;
@@ -129,9 +146,11 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
              ?? throw new Exception("Business does not exist");
 
-                // Validate sub-activity belongs to activity type
-                var sub = await _catalog.GetActivityTypesAsync(args.businessCode, args);
-               if(sub ==null)
+                // Validate the parent activity type actually exists. The previous
+                // check asked for a list, which is never null - so sub-activities
+                // were happily created against a non-existent parent.
+                var activityTypes = await _catalog.GetActivityTypesAsync(args.businessCode, args);
+                if (activityTypes is null || activityTypes.All(t => t.Id != args.Id))
                 {
                     throw new InvalidOperationException("Activity Type does not exist.");
                 }
@@ -352,6 +371,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<long> CreateDatasetAsync(CreateMandEDatasetDto dto, ListQueryParams args)
         {
+            using var activity = Telemetry.StartActivity("moneval.dataset.create");
             try
             {
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
@@ -384,6 +404,10 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     entry.OwnerId = args.UserId;
                 }
                 await _mandEServiceRepository.AddDataSetAsync(entry);
+
+                activity?.SetTag("moneval.dataset.id", entry.Id);
+                Tag(activity, args);
+                MonevalMeters.DatasetsCreated.Add(1, new KeyValuePair<string, object?>("owner_type", entry.MandEOwnerType.ToString()));
                 return entry.Id;
             }
             catch (Exception ex)
@@ -410,14 +434,27 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 ///
                 //
                 if (dataSets == null) return null;
-                return dataSets.Select(x => new MandEDatasetListDto
+
+                // Counts come from the repository's aggregate queries rather than from
+                // x.Fields / x.Records: the list query is only guaranteed to select the
+                // columns it needs, so the navigation collections can legitimately be
+                // empty (or null) on a materialised dataset.
+                // IsLocked is derived from RecordCount on the DTO, so only the counts
+                // need projecting here.
+                var projected = new List<MandEDatasetListDto>(dataSets.Count());
+                foreach (var dataSet in dataSets)
                 {
-                    FieldCount=x.Fields.Count,
-                    Description=x.Description,
-                    Name=x.Name,
-                    RecordCount=x.Records.Count,
-                    Id=x.Id
-                }).ToList();
+                    projected.Add(new MandEDatasetListDto
+                    {
+                        Id = dataSet.Id,
+                        Name = dataSet.Name,
+                        Description = dataSet.Description,
+                        FieldCount = await _mandEServiceRepository.GetFieldCountAsync(dataSet.Id),
+                        RecordCount = await _mandEServiceRepository.GetRecordCountAsync(dataSet.Id)
+                    });
+                }
+
+                return projected;
             }
             catch (BaseException ex)
             {
@@ -456,7 +493,15 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
             if (dto.IsComputed)
             {
-                _formulaEngine.Validate(dto.Formula!, dto.Key, existing);
+                try
+                {
+                    _formulaEngine.Validate(dto.Formula!, dto.Key, existing);
+                }
+                catch (Exception)
+                {
+                    MonevalMeters.FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "validate"));
+                    throw;
+                }
             }
             if (dto.Order <= 0)
                 dto.Order = 1;
@@ -480,6 +525,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             };
 
              await _mandEServiceRepository.AddFieldAsync(field);
+            MonevalMeters.FieldsCreated.Add(1, new KeyValuePair<string, object?>("field_type", field.Type));
             return field.Id;
 
         }
@@ -487,6 +533,15 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         public async Task<IEnumerable<MandEFieldDto>> GetDataSetFieldsAsync(long datasetId)
         {
             var fields = await _mandEServiceRepository.GetFieldByDatasetAsync(datasetId);
+
+            var datasetNames = (await _mandEServiceRepository.GetDataSetAsync(new ListQueryParams
+                                   {
+                                       Id = datasetId,
+                                       PageNumber = 1,
+                                       PageSize = 1
+                                   }))
+                               ?.ToDictionary(d => d.Id, d => d.Name)
+                               ?? new Dictionary<long, string>();
 
             return fields
                 .OrderBy(f => f.Order)
@@ -501,7 +556,10 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     f.Order,
                     f.Options,
                     f.Label,
-                    f.MandEDataset.Name,
+                    // The navigation property is only populated by EF; the in-memory
+                    // repository hands back plain entities, so fall back to a lookup
+                    // instead of dereferencing null.
+                    f.MandEDataset?.Name ?? datasetNames.GetValueOrDefault(f.MandEDatasetId, string.Empty),
                     f.MandEDatasetId
                 ));
         }
@@ -583,12 +641,24 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     .ToList();
 
                 if (missing.Any())
+                {
+                    MonevalMeters.RecordsRejected.Add(missing.Count);
                     throw new InvalidOperationException($"Missing fields: {string.Join(", ", missing)}");
+                }
 
                 // ✅ Compute derived fields
                 foreach (var field in fields.Where(f => f.IsComputed))
                 {
-                    var value = _formulaEngine.Evaluate(field.Formula!, numericData);
+                    decimal value;
+                    try
+                    {
+                        value = _formulaEngine.Evaluate(field.Formula!, numericData);
+                    }
+                    catch (Exception)
+                    {
+                        MonevalMeters.FormulaFailures.Add(1, new KeyValuePair<string, object?>("stage", "evaluate"));
+                        throw;
+                    }
 
                     inputData[field.Key] = value;
                     numericData[field.Key] = value; // 👈 allow chained formulas
@@ -607,6 +677,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
                 await _mandEServiceRepository.AddRecordAsync(record);
 
+                MonevalMeters.RecordsCreated.Add(1, new KeyValuePair<string, object?>("dataset_id", datasetId));
                 return record.Id;
             }
             catch (Exception ex)
@@ -638,7 +709,27 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 var existingData = JsonSerializer.Deserialize<Dictionary<string, object>>(record.DataJson)
                                    ?? new Dictionary<string, object>();
 
+                // Seed the numeric view with what the record already holds: computed
+                // fields are recalculated from all of their inputs, not just the ones
+                // this request happened to change.
                 var numericData = new Dictionary<string, decimal>();
+                foreach (var existingKey in existingData.Keys.ToList())
+                {
+                    var existingValue = existingData[existingKey];
+                    if (existingValue is JsonElement existingElement)
+                    {
+                        existingValue = UnwrapJsonElement(existingElement);
+                        existingData[existingKey] = existingValue;
+                    }
+
+                    if (existingValue is not null
+                        && decimal.TryParse(
+                            Convert.ToString(existingValue, CultureInfo.InvariantCulture),
+                            NumberStyles.Number, CultureInfo.InvariantCulture, out var numeric))
+                    {
+                        numericData[existingKey] = numeric;
+                    }
+                }
 
                 // 4. Merge updated fields
                 foreach (var field in fields)
@@ -708,12 +799,43 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 record.UpdatedByUserId = args.UserId;
 
                 await _mandEServiceRepository.UpdateRecordAsync(record);
+                MonevalMeters.RecordsUpdated.Add(1, new KeyValuePair<string, object?>("dataset_id", record.MandEDatasetId));
             }
             catch (Exception ex)
             {
                 throw new Exception(ex.Message, ex);
             }
         }
+        /// <summary>Reads a JSON value as text, tolerating missing keys.</summary>
+        private static string? Text(JsonElement element) => element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => element.ToString()
+        };
+
+        /// <summary>
+        /// Reads a JSON value as a number for aggregation, throwing rather than
+        /// silently counting zero when the value cannot be interpreted.
+        /// </summary>
+        private static decimal Number(IReadOnlyDictionary<string, JsonElement> row, string key)
+        {
+            if (!row.TryGetValue(key, out var element))
+            {
+                throw new InvalidOperationException($"Cannot find column [{key}].");
+            }
+
+            return element.ValueKind switch
+            {
+                JsonValueKind.Number => element.GetDecimal(),
+                JsonValueKind.String when decimal.TryParse(
+                    element.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+                    => parsed,
+                _ => throw new InvalidOperationException(
+                    $"Value in column [{key}] is not numeric: {element.ValueKind}.")
+            };
+        }
+
         private static object? UnwrapJsonElement(JsonElement el)
         {
             return el.ValueKind switch
@@ -765,6 +887,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             };
 
             await _mandEServiceRepository.AddChartAsync(chart);
+            MonevalMeters.ChartsCreated.Add(1, new KeyValuePair<string, object?>("chart_type", chart.ChartType));
             return chart.Id;
         }
 
@@ -813,19 +936,28 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         MandEChartDefinition chart,
         IEnumerable<MandERecord> records)
         {
-            var rows = records.Select(r =>
-                JsonSerializer.Deserialize<Dictionary<string, object>>(r.DataJson)!
-            );
+            // Deserialising into Dictionary<string, object> yields JsonElement values,
+            // and JsonElement is not IConvertible, so Convert.ToDecimal used to throw
+            // "Unable to cast object of type 'System.Text.Json.JsonElement'".
+            var rows = records
+                .Select(r => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(r.DataJson)
+                             ?? new Dictionary<string, JsonElement>())
+                .ToList();
 
             var grouped = chart.GroupByKey != null
-                ? rows.GroupBy(r => r[chart.GroupByKey!]?.ToString())
-                : new[] { rows.GroupBy(_ => "ALL") }.SelectMany(x => x);
+                ? rows.GroupBy(r => r.TryGetValue(chart.GroupByKey!, out var key) ? Text(key) : null)
+                : rows.GroupBy(_ => "ALL");
 
-            return grouped.Select(g => new ChartDataPoint
-            {
-                X = g.Key!,
-                Y = g.Sum(r => Convert.ToDecimal(r[chart.YKey]))
-            });
+            // Materialised on purpose: a deferred projection would only surface a
+            // malformed row when the caller enumerated it, which is not where the
+            // failure belongs.
+            return grouped
+                .Select(g => new ChartDataPoint
+                {
+                    X = g.Key ?? "ALL",
+                    Y = g.Sum(r => Number(r, chart.YKey))
+                })
+                .ToList();
         }
         //public async Task EnsureRoleAsync(long datasetId, string userId, string role)
         //{

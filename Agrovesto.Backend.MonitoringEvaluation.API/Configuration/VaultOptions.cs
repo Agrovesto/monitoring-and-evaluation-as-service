@@ -1,0 +1,64 @@
+namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
+
+/// <summary>
+/// Bound from the <c>Vault</c> configuration section. The secret path is expected to be
+/// set per environment in <c>appsettings.json</c> / <c>appsettings.{Environment}.json</c>
+/// (or supplied as <c>NOMAOS_Vault__SecretPath</c>) so nothing is hardcoded.
+/// </summary>
+public sealed class VaultOptions
+{
+    public const string SectionName = "Vault";
+
+    /// <summary>Turn Vault loading on or off (health check still reports the state).</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Vault base address, e.g. <c>https://dev-vault.agrovesto.com</c>.</summary>
+    public string Uri { get; set; } = string.Empty;
+
+    /// <summary>Base64 AppRole role id. Preferred source: <c>VAULT_ROLE_ID</c>.</summary>
+    public string RoleId { get; set; } = string.Empty;
+
+    /// <summary>Base64 AppRole secret id. Preferred source: <c>VAULT_SECRET_ID</c>.</summary>
+    public string SecretId { get; set; } = string.Empty;
+
+    /// <summary>Optional token; replaces AppRole login when supplied (local debugging / CI).</summary>
+    public string? Token { get; set; }
+
+    /// <summary>Optional path to a file containing the token (injected by the platform).</summary>
+    public string? TokenFile { get; set; }
+
+    /// <summary>KV mount point.</summary>
+    public string MountPoint { get; set; } = "kv";
+
+    /// <summary>
+    /// Secret path within the mount, e.g. <c>moneval/staging/appsetting</c>.
+    /// Must not include the mount point.
+    /// </summary>
+    public string SecretPath { get; set; } = string.Empty;
+
+    /// <summary>1 or 2. KV v2 (the default) nests values under <c>data.data</c>.</summary>
+    public int KvVersion { get; set; } = 2;
+
+    /// <summary>Abort startup when secrets cannot be loaded. Recommended in staging/prod.</summary>
+    public bool FailOnError { get; set; }
+
+    /// <summary>Optional <c>HashiCorp.Vault</c> namespace header, for Vault Enterprise.</summary>
+    public string? Namespace { get; set; }
+
+    /// <summary>How long a successful load stays valid for the health check.</summary>
+    public int HealthCacheSeconds { get; set; } = 30;
+
+    /// <summary>Configuration keys that must exist, e.g. <c>Jwt:Key</c>. Format <c>a;b;c</c>.</summary>
+    public string? RequiredKeys { get; set; }
+
+    public string[] RequiredKeysArray =>
+        (RequiredKeys ?? string.Empty)
+        .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(Uri)
+        && !string.IsNullOrWhiteSpace(SecretPath)
+        && (!string.IsNullOrWhiteSpace(Token)
+            || !string.IsNullOrWhiteSpace(TokenFile)
+            || (!string.IsNullOrWhiteSpace(RoleId) && !string.IsNullOrWhiteSpace(SecretId)));
+}
