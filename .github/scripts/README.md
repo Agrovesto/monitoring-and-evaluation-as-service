@@ -39,8 +39,13 @@ The EC2 instance profile must allow SSM Agent connectivity and ECR image pulls.
 Do not use the GitHub Actions OIDC deploy role as the application's runtime
 role. The application gets AWS credentials from the EC2 instance profile.
 
-The optional GitHub Environment variable `HEALTH_URL` enables an external
-post-cutover health check. When it is configured and fails after a successful
+Set the optional GitHub Environment variables `STAGING_MONEVAL_API_ACTION`
+(blank or `deploy` by default, or `rollback` for the other slot) and
+`STAGING_MONEVAL_API_IMAGE_TAG` (defaults to `dev-latest`) to select the
+manual workflow-dispatch operation and image tag. The workflow intentionally
+uses environment variables rather than dispatch inputs to keep the GitHub
+workflow parameter surface closed. The optional GitHub Environment variable
+`HEALTH_URL` enables an external post-cutover health check. When it is configured and fails after a successful
 SSM deployment, the workflow automatically sends a rollback command and still
 reports the release as failed. Without `HEALTH_URL`, the in-host health checks
 remain the release gate. Do not put Vault credentials or other secrets in

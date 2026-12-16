@@ -30,6 +30,12 @@ jobs:
           bash -n .github/scripts/staging-ssm-command.sh
           echo "Both staging scripts pass bash -n."
 
+      - name: Validate shell quality with ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes shellcheck
+          shellcheck --severity=warning .github/scripts/staging-deploy.sh .github/scripts/staging-ssm-command.sh
+
       - name: Validate YAML syntax
         run: |
           ruby -e 'require "yaml"; YAML.load_file(".github/workflows/staging.yml", aliases: true); puts "staging.yml YAML parse passed"'
