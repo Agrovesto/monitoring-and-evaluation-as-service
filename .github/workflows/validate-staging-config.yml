@@ -1,0 +1,54 @@
+name: Validate Staging Release Configuration
+
+on:
+  pull_request:
+    branches: [devops]
+    paths:
+      - ".github/workflows/staging.yml"
+      - ".github/scripts/staging-*"
+      - ".github/workflows/validate-staging-config.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  staging-config:
+    name: Staging workflow and shell validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate shell syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n .github/scripts/staging-deploy.sh
+          bash -n .github/scripts/staging-ssm-command.sh
+          echo "Both staging scripts pass bash -n."
+
+      - name: Validate YAML syntax
+        run: |
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/staging.yml", aliases: true); puts "staging.yml YAML parse passed"'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/dev.yml", aliases: true); puts "dev.yml YAML parse passed"'
+
+      - name: Validate GitHub Actions workflow expressions and schema
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/staging.yml .github/workflows/dev.yml
+
+      - name: Check Moneval deployment identity and health endpoints
+        run: |
+          set -euo pipefail
+          grep -Fq 'APP_NAME: moneval-api' .github/workflows/staging.yml
+          grep -Fq 'ECR_REPOSITORY: agrovesto-dev-moneval' .github/workflows/staging.yml
+          grep -Fq "BLUE_PORT: '5015'" .github/workflows/staging.yml
+          grep -Fq "GREEN_PORT: '5016'" .github/workflows/staging.yml
+          grep -Fq 'UPSTREAM_NAME="moneval_api"' .github/scripts/staging-deploy.sh
+          grep -Fq 'READY_PATH="/health/ready"' .github/scripts/staging-deploy.sh
+          grep -Fq 'LIVE_PATH="/health/live"' .github/scripts/staging-deploy.sh
+          grep -Fq -- '--env "GIT_SHA=$COMMIT_SHA"' .github/scripts/staging-deploy.sh
+          ! grep -Eq 'input-api|input_api|5013|5014|agrovesto-dev-input' .github/workflows/staging.yml .github/scripts/staging-deploy.sh
+          echo "Moneval service configuration assertions passed."
