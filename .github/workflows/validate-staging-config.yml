@@ -1,4 +1,5 @@
 name: Validate Staging Release Configuration
+# Test-only workflow: no deployment action is executed.
 
 on:
   pull_request:
