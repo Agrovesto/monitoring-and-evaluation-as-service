@@ -51,7 +51,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
                 var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
                 if (orgError != null) return orgError;
                 query.organizationCode = resolvedOrgCode;
-                query.UserId = !string.IsNullOrEmpty(CurrentUserId) ? CurrentUserId : query.UserId;
+                query.UserId = CurrentUserId;
 
 
                 var result = await _datasetManager.CreateDatasetAsync(dto, query);
@@ -104,7 +104,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
                 var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
                 if (orgError != null) return orgError;
                 query.organizationCode = resolvedOrgCode;
-                query.UserId = !string.IsNullOrEmpty(query.UserId) ? query.UserId : CurrentUserId;
+                query.UserId = CurrentUserId;
                 var datasets = await _datasetManager.GetDatasetOverviewAsync(query);
                 return Ok(new Response<DatasetOverviewDto>()
                 {
@@ -142,7 +142,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
                 var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
                 if (orgError != null) return orgError;
                 query.organizationCode = resolvedOrgCode;
-                query.UserId = !string.IsNullOrEmpty(query.UserId) ? query.UserId : CurrentUserId;
+                query.UserId = CurrentUserId;
                 var datasets = await _datasetManager.GetDatasetsAsync(query);
                 return Ok(new PagedListResponse<IEnumerable<MandEDatasetListDto>>()
                 {
@@ -203,7 +203,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
                 var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
                 if (orgError != null) return orgError;
                 query.organizationCode = resolvedOrgCode;
-                query.UserId = !string.IsNullOrEmpty(CurrentUserId) ? CurrentUserId : query.UserId;
+                query.UserId = CurrentUserId;
 
                 var field = await _datasetManager.CreateDataSetFieldAsync(
                //datasetId, 
@@ -322,7 +322,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
                 var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
                 if (orgError != null) return orgError;
                 query.organizationCode = resolvedOrgCode;
-                query.UserId = !string.IsNullOrEmpty(CurrentUserId) ? CurrentUserId : query.UserId;
+                query.UserId = CurrentUserId;
 
                 var record = await _datasetManager.CreateDataSetRecordAsync(query.Id, dto, query);
                 return Ok(new Response<long>()
@@ -382,7 +382,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
                 var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
                 if (orgError != null) return orgError;
                 query.organizationCode = resolvedOrgCode;
-                query.UserId = !string.IsNullOrEmpty(CurrentUserId) ? CurrentUserId : query.UserId;
+                query.UserId = CurrentUserId;
 
                  await _datasetManager.UpdateDataSetRecordAsync(recordId, dto, query);
                 return Ok(new Response<UpdateMandERecordDto>()
@@ -440,7 +440,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
                 var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
                 if (orgError != null) return orgError;
                 query.organizationCode = resolvedOrgCode;
-                query.UserId = !string.IsNullOrEmpty(CurrentUserId) ? CurrentUserId : query.UserId;
+                query.UserId = CurrentUserId;
 
                 var records = await _datasetManager.GetDataSetRecordsAsync(query.Id, query);
                 return Ok(new Response<IEnumerable<MandERecordDto>>()
