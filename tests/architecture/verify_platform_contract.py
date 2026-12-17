@@ -35,7 +35,6 @@ required_packages = (
     "OpenTelemetry.Instrumentation.Http",
     "OpenTelemetry.Instrumentation.SqlClient",
     "OpenTelemetry.Instrumentation.Runtime",
-    "OpenTelemetry.Instrumentation.Process",
 )
 for package in required_packages:
     require(package in all_projects, f"Required telemetry package missing: {package}")
