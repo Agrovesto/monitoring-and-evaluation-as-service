@@ -43,6 +43,11 @@ test -f .github/scripts/staging-deploy.sh || {
   exit 1
 }
 
+test -f .github/scripts/staging-vault-preflight.py || {
+  echo "::error::EC2 Vault preflight script is missing." >&2
+  exit 1
+}
+
 # ============================================================
 # PRE-DEPLOYMENT AWS / EC2 / SSM VALIDATION
 # ============================================================
@@ -182,7 +187,7 @@ echo "============================================================"
 # PREPARE REMOTE DEPLOYMENT COMMAND
 # ============================================================
 
-script_b64="$(gzip -9 -c .github/scripts/staging-deploy.sh | base64 -w0)"
+script_b64="$(tar -czf - -C .github/scripts staging-deploy.sh staging-vault-preflight.py | base64 -w0)"
 
 remote_command="$(jq -nr \
   --arg payload "$script_b64" \
@@ -194,7 +199,7 @@ remote_command="$(jq -nr \
   --arg environment "$ASPNETCORE_ENVIRONMENT" \
   --arg blue "$BLUE_PORT" \
   --arg green "$GREEN_PORT" \
-  '"printf %s " + ($payload|@sh) + " | base64 -d | gzip -d | APP_NAME=" + ($app|@sh) + " DEPLOY_MODE=" + ($mode|@sh) + " DEPLOY_IMAGE=" + ($image|@sh) + " AWS_REGION=" + ($region|@sh) + " COMMIT_SHA=" + ($commit|@sh) + " ASPNETCORE_ENVIRONMENT=" + ($environment|@sh) + " BLUE_PORT=" + ($blue|@sh) + " GREEN_PORT=" + ($green|@sh) + " bash"')"
+  '"workdir=$(mktemp -d) && printf %s " + ($payload|@sh) + " | base64 -d | tar -xz -C \"$workdir\" && APP_NAME=" + ($app|@sh) + " DEPLOY_MODE=" + ($mode|@sh) + " DEPLOY_IMAGE=" + ($image|@sh) + " AWS_REGION=" + ($region|@sh) + " COMMIT_SHA=" + ($commit|@sh) + " ASPNETCORE_ENVIRONMENT=" + ($environment|@sh) + " BLUE_PORT=" + ($blue|@sh) + " GREEN_PORT=" + ($green|@sh) + " bash \"$workdir/staging-deploy.sh\"; status=$?; rm -rf \"$workdir\"; exit \"$status\""')"
 
 parameters="$(jq -n --arg command "$remote_command" '{commands: [$command]}')"
 

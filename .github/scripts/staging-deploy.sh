@@ -5,6 +5,8 @@
 
 set -Eeuo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
 log() {
   printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*"
 }
@@ -76,6 +78,9 @@ command -v docker >/dev/null 2>&1 ||
 
 command -v curl >/dev/null 2>&1 ||
   die "curl is required on the EC2 host"
+
+command -v python3 >/dev/null 2>&1 ||
+  die "python3 is required for the Vault AppRole preflight"
 
 # ---------------------------------------------------------------------------
 # SLOT HELPERS
@@ -759,6 +764,12 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   require_nonempty_env "VAULT_ADDR"
   require_nonempty_env "VAULT_ROLE_ID"
   require_nonempty_env "VAULT_SECRET_ID"
+
+  [[ -r "$SCRIPT_DIR/staging-vault-preflight.py" ]] ||
+    die "Vault preflight script is missing: $SCRIPT_DIR/staging-vault-preflight.py"
+
+  log "checking Vault AppRole authentication and staging KV read access before candidate startup"
+  python3 "$SCRIPT_DIR/staging-vault-preflight.py" --env-file "$RUNTIME_ENV_FILE"
 
   # The application uses:
   # builder.Configuration.GetConnectionString("DefaultConnection")
