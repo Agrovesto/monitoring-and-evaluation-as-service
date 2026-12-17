@@ -94,7 +94,7 @@ class VaultPreflightTests(unittest.TestCase):
         }
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
-            FakeResponse({"data": {"data": {"Jwt": {"Key": "key", "Issuer": "issuer", "Audience": "audience"}, "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"}}}}),
+            FakeResponse({"data": {"data": {"Jwt": {"Key": "key", "Issuer": "issuer", "Audience": "audience"}, "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"}, "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"}}}}),
         ]
         requests = []
 
@@ -157,6 +157,7 @@ class VaultPreflightTests(unittest.TestCase):
             "ConnectionStrings__DefaultConnection": "Server=sql.example;Database=moneval;",
             "NOMAOS_Jwt__Issuer": "https://staging.nomaos.com",
             "NOMAOS_Jwt__Key": "runtime-jwt-signing-key",
+            "NOMAOS_Outbox__TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval",
         }
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
@@ -176,10 +177,24 @@ class VaultPreflightTests(unittest.TestCase):
             "Vault__SecretPath": "moneval/staging/appsettings",
         }
         cases = (
-            ("Jwt:Issuer", {"Jwt": {"Key": "key"}}),
-            ("Jwt:Audience", {"Jwt": {"Key": "key", "Issuer": "issuer"}}),
-            ("ConnectionStrings:DefaultConnection",
-             {"Jwt": {"Key": "key", "Issuer": "issuer", "Audience": "audience"}}),
+            ("Jwt:Issuer", {
+                "Jwt": {"Key": "key", "Audience": "audience"},
+                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }),
+            ("Jwt:Audience", {
+                "Jwt": {"Key": "key", "Issuer": "issuer"},
+                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }),
+            ("ConnectionStrings:DefaultConnection", {
+                "Jwt": {"Key": "key", "Issuer": "issuer", "Audience": "audience"},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }),
+            ("Outbox:TopicArn", {
+                "Jwt": {"Key": "key", "Issuer": "issuer", "Audience": "audience"},
+                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+            }),
         )
 
         for missing_key, payload in cases:
