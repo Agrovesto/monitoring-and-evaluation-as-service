@@ -185,12 +185,10 @@ internal static class ObservabilityExtensions
 
             if (options.OpenTelemetryEnabled)
             {
-                var endpoint = context.Configuration["OpenTelemetry:Endpoint"]
-                               ?? context.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]
+                var endpoint = OtlpConfiguration.ResolveEndpoint(context.Configuration)
                                ?? "http://localhost:4317";
 
-                var protocol = string.Equals(context.Configuration["OpenTelemetry:Protocol"], "HttpProtobuf",
-                    StringComparison.OrdinalIgnoreCase)
+                var protocol = OtlpConfiguration.UsesHttpProtobuf(context.Configuration)
                     ? OtlpProtocol.HttpProtobuf
                     : OtlpProtocol.Grpc;
 
@@ -205,7 +203,7 @@ internal static class ObservabilityExtensions
                         ["deployment.environment"] = context.HostingEnvironment.EnvironmentName
                     };
 
-                    var headers = context.Configuration["OpenTelemetry:Headers"];
+                    var headers = OtlpConfiguration.ResolveHeaders(context.Configuration);
                     if (!string.IsNullOrWhiteSpace(headers))
                     {
                         openTelemetry.Headers = headers
