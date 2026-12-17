@@ -1,4 +1,8 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.CommandLine;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Memory;
+using Microsoft.Extensions.Configuration.UserSecrets;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
@@ -10,32 +14,19 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 public static class SecretConfigurationExtensions
 {
     /// <summary>
-    /// Merges flattened secret values into <paramref name="configuration"/>. Non-empty
-    /// existing values remain authoritative; empty appsettings placeholders are treated as unset.
+    /// Inserts Vault values after JSON defaults and user secrets, but before environment
+    /// variables and command-line arguments. Explicit runtime overrides therefore win.
     /// </summary>
-    /// <remarks>
-    /// Takes ConfigurationManager specifically because merging has to mutate the live
-    /// configuration the host is using: ConfigurationManager is both the built
-    /// configuration and an IConfigurationBuilder, so AddInMemoryCollection appends to
-    /// the same instance. Rebuilding an IConfigurationRoot instead would hand back a new
-    /// object that the caller never sees, and Vault secrets would silently never apply.
-    /// </remarks>
     public static void MergeSecrets(this ConfigurationManager configuration,
         IEnumerable<KeyValuePair<string, string?>> secrets)
     {
-        var overlay = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(secrets);
 
+        var overlay = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in secrets)
         {
-            if (string.IsNullOrWhiteSpace(key))
-            {
-                continue;
-            }
-
-            // Treat empty appsettings placeholders as unset so Vault can provide
-            // real values (for example CorsOrigins or an OTLP endpoint). Non-empty
-            // environment/command-line values remain authoritative.
-            if (string.IsNullOrWhiteSpace(configuration[key]))
+            if (!string.IsNullOrWhiteSpace(key))
             {
                 overlay[key] = value;
             }
@@ -46,7 +37,22 @@ public static class SecretConfigurationExtensions
             return;
         }
 
-        configuration.AddInMemoryCollection(overlay);
+        var insertionIndex = configuration.Sources.Count;
+        for (var index = 0; index < configuration.Sources.Count; index++)
+        {
+            if (configuration.Sources[index] is UserSecretsConfigurationSource
+                or EnvironmentVariablesConfigurationSource
+                or CommandLineConfigurationSource)
+            {
+                insertionIndex = index;
+                break;
+            }
+        }
+
+        configuration.Sources.Insert(insertionIndex, new MemoryConfigurationSource
+        {
+            InitialData = overlay
+        });
     }
 
     /// <summary>Returns the first non-empty value for any of the supplied keys.</summary>
