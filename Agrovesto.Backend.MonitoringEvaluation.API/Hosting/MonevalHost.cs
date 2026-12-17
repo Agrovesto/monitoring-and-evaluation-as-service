@@ -86,14 +86,7 @@ public static class MonevalHost
         var vaultStarted = System.Diagnostics.Stopwatch.StartNew();
         var vaultOptions = await builder.Configuration.BindAndLoadVaultAsync(builder.Environment);
         StartupTracker.MarkPhase("configuration+vault", vaultStarted.Elapsed);
-        builder.Services.Configure<VaultOptions>(options =>
-        {
-            options.Enabled = vaultOptions.Enabled;
-            options.Uri = vaultOptions.Uri;
-            options.SecretPath = vaultOptions.SecretPath;
-            options.MountPoint = vaultOptions.MountPoint;
-            options.FailOnError = vaultOptions.FailOnError;
-        });
+        builder.Services.ConfigureResolvedVaultOptions(vaultOptions);
 
         // ---- Logging: Serilog as the single sink pipeline ---------------------------------
         // Fully qualified: the AWS SNS package also exposes a LoggingOptions type.
@@ -177,14 +170,9 @@ public static class MonevalHost
             awsOptions.Region = RegionEndpoint.GetBySystemName(regionName);
         }
 
-        // Credentials must come from the runtime environment (instance role / IRSA), never
-        // config. AWSOptions exposes no AccessKey/SecretKey, so the presence of a
-        // configured Credentials object is the only signal we can honour.
-        if (awsOptions.Credentials is null)
-        {
-            awsOptions.Credentials = new Amazon.Runtime.InstanceProfileAWSCredentials();
-        }
-
+        // Leave credentials to the AWS SDK default credential chain. This supports
+        // ECS task roles, EC2 instance profiles, IRSA and local development profiles
+        // without forcing EC2 IMDS in Fargate.
         builder.Services.AddDefaultAWSOptions(awsOptions);
         builder.Services.AddAWSService<IAmazonSimpleNotificationService>();
         builder.Services.AddHostedService<SnsOutboxDispatcher>();
@@ -250,7 +238,13 @@ public static class MonevalHost
         {
             if (corsOrigins.Length == 0)
             {
-                policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+                // Local development may opt into an open policy. Staging and production
+                // fail closed when no explicit CORS origins have been configured.
+                if (builder.Environment.IsDevelopment())
+                {
+                    policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+                }
+
                 return;
             }
 
@@ -331,7 +325,8 @@ public static class MonevalHost
             HealthCheckEndpoint.MapFilter(registration =>
                     registration.Tags.Contains(ProbeOptions.DatabaseTag)
                     || registration.Tags.Contains(ProbeOptions.SecretsTag)
-                    || registration.Tags.Contains(ProbeOptions.HostTag),
+                    || registration.Tags.Contains(ProbeOptions.HostTag)
+                    || registration.Tags.Contains(ProbeOptions.StartupTag),
                 ServiceName, ServiceVersion));
         app.MapHealthChecks("/health/startup",
             HealthCheckEndpoint.MapFilter(registration => registration.Tags.Contains(ProbeOptions.StartupTag),
