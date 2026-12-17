@@ -21,8 +21,6 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 /// </summary>
 public static class VaultConfigurationExtensions
 {
-    private const string DefaultUri = "https://dev-vault.agrovesto.com";
-
     /// <summary>
     /// Binds <see cref="VaultOptions"/> from configuration, merges the secret into
     /// <paramref name="configuration"/>, and returns the options that were used so they can be
