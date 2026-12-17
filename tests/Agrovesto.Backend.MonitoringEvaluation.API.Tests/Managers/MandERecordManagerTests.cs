@@ -19,6 +19,7 @@ public sealed class MandERecordManagerTests
     private static MandEManagerHarness SeededHarness(params MandEDataFieldDefinition[] fields)
     {
         var harness = new MandEManagerHarness();
+        harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
         foreach (var field in fields)
         {
             harness.Repository.SeedField(field);
@@ -135,6 +136,14 @@ public sealed class MandERecordManagerTests
     public async Task CreateDataSetRecordAsync_StampsTenantAndAuditFields()
     {
         var harness = SeededHarness();
+        harness.Repository.SeedDataset(new MandEDataset
+        {
+            Id = 9,
+            Name = "Org 7 dataset",
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-7",
+            MandEOwnerType = MandEOwnerType.Organization
+        });
 
         await harness.Manager.CreateDataSetRecordAsync(9, Record(),
             MandEManagerHarness.Query(organizationCode: "ORG-7"));
@@ -151,6 +160,7 @@ public sealed class MandERecordManagerTests
     public async Task CreateDataSetRecordAsync_ThrowsWhenBusinessIsUnknown()
     {
         var harness = new MandEManagerHarness(businessExists: false);
+        harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
 
         var exception = await Assert.ThrowsAsync<Exception>(() =>
             harness.Manager.CreateDataSetRecordAsync(1, Record(), MandEManagerHarness.Query()));
@@ -162,6 +172,7 @@ public sealed class MandERecordManagerTests
     public async Task UpdateDataSetRecordAsync_MergesOnlySuppliedFields()
     {
         var harness = new MandEManagerHarness();
+        harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
         var record = new MandERecord
         {
             Id = 5,
@@ -189,6 +200,7 @@ public sealed class MandERecordManagerTests
     public async Task UpdateDataSetRecordAsync_RecomputesDerivedFieldsFromExistingData()
     {
         var harness = new MandEManagerHarness();
+        harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
         var record = new MandERecord
         {
             Id = 6,
@@ -214,6 +226,7 @@ public sealed class MandERecordManagerTests
     public async Task UpdateDataSetRecordAsync_RejectsRecordsFromAnotherBusiness()
     {
         var harness = new MandEManagerHarness();
+        harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
         harness.Repository.SeedRecord(new MandERecord
         {
             Id = 7,
@@ -231,6 +244,7 @@ public sealed class MandERecordManagerTests
     public async Task GetDataSetRecordsAsync_ToleratesEmptyJson()
     {
         var harness = new MandEManagerHarness();
+        harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
         harness.Repository.SeedRecord(new MandERecord { Id = 1, MandEDatasetId = 1, DataJson = "" });
         harness.Repository.SeedRecord(new MandERecord { Id = 2, MandEDatasetId = 1, DataJson = "null" });
 
