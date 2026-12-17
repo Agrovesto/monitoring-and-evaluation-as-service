@@ -18,6 +18,8 @@ Create a protected GitHub Environment named `production`. The workflow uses AWS 
 | `PROD_VAULT_ADDR_SECRET_ARN` | Secrets Manager ARN supplying `VAULT_ADDR` to the task |
 | `PROD_VAULT_ROLE_ID_SECRET_ARN` | Secrets Manager ARN supplying the Vault AppRole role ID |
 | `PROD_VAULT_SECRET_ID_SECRET_ARN` | Secrets Manager ARN supplying the Vault AppRole secret ID |
+| `PROD_MONEVAL_DATA_PROTECTION_EFS_FILE_SYSTEM_ID` | Encrypted EFS file-system ID for the shared Identity Data Protection key ring |
+| `PROD_MONEVAL_DATA_PROTECTION_EFS_ACCESS_POINT_ID` | EFS access-point ID enforcing the key-ring directory and POSIX ownership |
 | `PROD_OTEL_EXPORTER_OTLP_ENDPOINT` | Optional override; defaults to `http://alloy.monitoring.internal:4318` |
 | `PROD_OTEL_EXPORTER_OTLP_PROTOCOL` | Optional; defaults to `http/protobuf` (use `grpc` with the `:4317` endpoint) |
 | `PROD_OTEL_TRACE_SAMPLING_RATIO` | Optional; defaults to `0.1` |
@@ -30,6 +32,35 @@ The current dev/staging deployment runs on EC2 rather than ECS. There, the appli
 Add the GitHub Environment secret `AWS_DEPLOY_ROLE_ARN` for the GitHub Actions OIDC role. Do not put role credentials, Vault AppRole values, or OTLP authorization tokens in the repository or in workflow variables. The GitHub deploy role needs ECR push permissions, ECS task-definition registration and service-update permissions, and `iam:PassRole` for the task and execution roles. The ECS execution role needs access to the configured Secrets Manager secrets (and `kms:Decrypt` if customer-managed KMS keys are used). The application task role must allow the runtime AWS calls for the resources used by the service, including `sns:Publish` to the configured `Outbox:TopicArn`.
 
 The task definition template is `.github/ecs/task-definition.template.json`. It defaults to Fargate, 0.5 vCPU / 1 GiB, and container port 8080. Adjust these resource values to match production requirements.
+
+ 
+### Persistent Data Protection keys
+
+ASP.NET Core Identity's default token providers use the Data Protection key ring. Moneval must
+share that key ring across blue/green slots and ECS tasks; a container-local or ephemeral key
+ring makes password-reset, email-confirmation and other protected tokens fail after a slot
+switch, task replacement or request routed to another replica.
+
+Production requires an encrypted EFS file system and an access point:
+- Configure the two EFS GitHub variables above in the protected `production` Environment.
+- The access point root must be writable by UID/GID `1654:1654`, matching the non-root
+  application user in the runtime image. Set the access-point POSIX identity accordingly.
+- Create EFS mount targets in every Availability Zone used by the ECS service subnets.
+- Allow TCP 2049 from the ECS task security group to the EFS mount-target security group.
+- Grant the ECS task role `elasticfilesystem:ClientMount` and
+  `elasticfilesystem:ClientWrite` for this file system/access point. IAM authorization is
+  enabled in the task definition.
+- Keep the EFS file system encrypted at rest and use transit encryption (enabled in the task
+  definition). Do not share the same access point with unrelated services.
+
+The task mounts the access point at `/mnt/moneval-data-protection` and sets
+`DataProtection:KeyRingPath` to that directory. Application startup fails closed if the
+persistent path is missing or cannot be created.
+
+Staging uses one persistent EC2 host directory at
+`/opt/nomaos/state/moneval-api/data-protection`, mounted into both blue and green slots at
+`/app/data-protection-keys`. Ensure `/opt/nomaos` is on persistent storage and preserve this
+directory when replacing containers or updating the application.
 
 ## Vault
 
