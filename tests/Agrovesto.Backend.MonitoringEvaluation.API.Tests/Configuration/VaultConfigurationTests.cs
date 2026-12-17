@@ -294,7 +294,7 @@ public sealed class VaultConfigurationTests
     [Fact]
     public void VaultAppRoleCredentialDecoder_RejectsEmptyDecodedCredential()
     {
-        var encoded = Convert.ToBase64String(Array.Empty<byte>());
+        var encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("   "));
 
         var exception = Assert.Throws<VaultConfigurationException>(() =>
             VaultAppRoleCredentialDecoder.DecodeBase64(encoded, "VAULT_ROLE_ID"));
