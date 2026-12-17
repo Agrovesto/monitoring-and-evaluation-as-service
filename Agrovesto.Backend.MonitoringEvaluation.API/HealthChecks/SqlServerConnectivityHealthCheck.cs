@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using Agrovesto.Backend.Infrastructure.DB;
-using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 
@@ -13,12 +11,8 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 /// </summary>
 public sealed class DatabaseConnectivityHealthCheck(
     IServiceScopeFactory scopeFactory,
-    IOptions<ProbeOptions> probeOptions,
     ILogger<DatabaseConnectivityHealthCheck> logger) : IHealthCheck
 {
-    private HealthStatus FailureStatus => probeOptions.Value.DatabaseFailureIsDegraded
-        ? HealthStatus.Degraded
-        : HealthStatus.Unhealthy;
 
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken = default)
@@ -33,7 +27,7 @@ public sealed class DatabaseConnectivityHealthCheck(
             if (!await db.Database.CanConnectAsync(cancellationToken).ConfigureAwait(false))
             {
                 stopwatch.Stop();
-                return new HealthCheckResult(FailureStatus,
+                return new HealthCheckResult(HealthStatus.Unhealthy,
                     "Database is not reachable with the configured connection string.",
                     data: new Dictionary<string, object> { ["duration_ms"] = stopwatch.ElapsedMilliseconds });
             }
@@ -57,7 +51,7 @@ public sealed class DatabaseConnectivityHealthCheck(
         {
             stopwatch.Stop();
             logger.LogWarning(ex, "Database health probe cancelled");
-            return new HealthCheckResult(FailureStatus, "Database health probe timed out.", ex);
+            return new HealthCheckResult(HealthStatus.Unhealthy, "Database health probe timed out; inspect application logs.", ex);
         }
         catch (Exception ex)
         {
