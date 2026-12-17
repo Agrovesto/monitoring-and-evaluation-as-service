@@ -828,6 +828,7 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --publish "127.0.0.1:${TARGET_PORT}:${TARGET_PORT}" \
     --network nomaos_edge \
     --env-file "$RUNTIME_ENV_FILE" \
+    --env "AWS_REGION=$AWS_REGION" \
     --env "ASPNETCORE_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "DOTNET_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "ASPNETCORE_URLS=http://+:${TARGET_PORT}" \
