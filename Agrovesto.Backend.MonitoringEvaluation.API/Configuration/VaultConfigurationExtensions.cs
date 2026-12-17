@@ -1,5 +1,6 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using VaultSharp;
 using VaultSharp.V1.AuthMethods.AppRole;
 using VaultSharp.V1.AuthMethods.Token;
@@ -99,6 +100,39 @@ public static class VaultConfigurationExtensions
         options.Token = FirstNonEmpty(
             options.Token,
             Environment.GetEnvironmentVariable("VAULT_TOKEN"));
+    }
+
+
+    /// <summary>
+    /// Registers the fully resolved Vault settings used during startup.
+    /// Keep every option here: health checks must see the same credentials and
+    /// secret requirements that were used by <see cref="BindAndLoadVaultAsync"/>.
+    /// </summary>
+    public static IServiceCollection ConfigureResolvedVaultOptions(
+        this IServiceCollection services,
+        VaultOptions resolvedOptions)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(resolvedOptions);
+
+        services.Configure<VaultOptions>(options =>
+        {
+            options.Enabled = resolvedOptions.Enabled;
+            options.Uri = resolvedOptions.Uri;
+            options.RoleId = resolvedOptions.RoleId;
+            options.SecretId = resolvedOptions.SecretId;
+            options.Token = resolvedOptions.Token;
+            options.TokenFile = resolvedOptions.TokenFile;
+            options.MountPoint = resolvedOptions.MountPoint;
+            options.SecretPath = resolvedOptions.SecretPath;
+            options.KvVersion = resolvedOptions.KvVersion;
+            options.FailOnError = resolvedOptions.FailOnError;
+            options.Namespace = resolvedOptions.Namespace;
+            options.HealthCacheSeconds = resolvedOptions.HealthCacheSeconds;
+            options.RequiredKeys = resolvedOptions.RequiredKeys;
+        });
+
+        return services;
     }
 
     /// <summary>Reads the configured secret and flattens it into configuration key/value pairs.</summary>
