@@ -15,13 +15,18 @@ Monitoring & Evaluation microservice. Exposes dataset/field/record/chart managem
 # 1. SDK must match global.json exactly
 dotnet --version   # 10.0.405
 
-# 2. Required values — Vault is off in Development, so supply these locally
+# 2. Persistent local Data Protection key ring
+mkdir -p .data-protection-keys
+
+# 3. Required values — Vault is off in Development, so supply these locally
 export NOMAOS_ConnectionStrings__DefaultConnection='Server=localhost;Database=nomaos;User Id=sa;Password=...;TrustServerCertificate=True'
-export NOMAOS_Jwt__Key='<32+ char dev key>'
+export NOMAOS_Jwt__Key='<at least 32 UTF-8 bytes>'
 export NOMAOS_Jwt__Issuer='nomaos-dev'
 export NOMAOS_Jwt__Audience='nomaos-dev-clients'
+export NOMAOS_Outbox__TopicArn='<development SNS topic ARN>'
+export NOMAOS_DataProtection__KeyRingPath="$PWD/.data-protection-keys"
 
-# 3. Run
+# 4. Run
 dotnet run --project Agrovesto.Backend.MonitoringEvaluation.API
 ```
 
