@@ -117,39 +117,57 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
-    public void MergeSecrets_DoesNotOverrideExistingValues()
+    public void MergeSecrets_VaultOverridesJsonDefaultsAndEmptyPlaceholders()
     {
-        // ConfigurationManager, as the host uses: MergeSecrets must mutate the live
-        // configuration, so a root from ConfigurationBuilder will not do.
         var configuration = new ConfigurationManager();
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Jwt:Key"] = "from-environment"
+            ["Jwt:Key"] = "json-placeholder",
+            ["OpenTelemetry:Endpoint"] = "",
+            ["CorsOrigins"] = ""
         });
-
-        configuration.MergeSecrets(new Dictionary<string, string?>
-        {
-            ["Jwt:Key"] = "from-vault",
-            ["Jwt:Issuer"] = "nomaos"
-        });
-
-        Assert.Equal("from-environment", configuration["Jwt:Key"]);
-        Assert.Equal("nomaos", configuration["Jwt:Issuer"]);
-    }
-
-    [Fact]
-    public void MergeSecrets_AddsEverythingWhenConfigurationIsEmpty()
-    {
-        var configuration = new ConfigurationManager();
 
         configuration.MergeSecrets(new Dictionary<string, string?>
         {
             ["Jwt:Key"] = "vault-key",
-            ["OpenTelemetry:Endpoint"] = "http://collector:4317"
+            ["OpenTelemetry:Endpoint"] = "http://alloy:4317",
+            ["CorsOrigins"] = "https://app.example"
         });
 
         Assert.Equal("vault-key", configuration["Jwt:Key"]);
-        Assert.Equal("http://collector:4317", configuration["OpenTelemetry:Endpoint"]);
+        Assert.Equal("http://alloy:4317", configuration["OpenTelemetry:Endpoint"]);
+        Assert.Equal("https://app.example", configuration["CorsOrigins"]);
+    }
+
+    [Fact]
+    public void MergeSecrets_EnvironmentVariablesRemainHigherPriorityThanVault()
+    {
+        const string variableName = "MONEVAL_TEST_JWT_KEY";
+        var originalValue = Environment.GetEnvironmentVariable(variableName);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(variableName, "from-environment");
+            var configuration = new ConfigurationManager();
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:Key"] = "from-appsettings"
+            });
+            configuration.AddEnvironmentVariables(prefix: "MONEVAL_TEST_");
+
+            configuration.MergeSecrets(new Dictionary<string, string?>
+            {
+                ["Jwt:Key"] = "from-vault",
+                ["Jwt:Issuer"] = "from-vault"
+            });
+
+            Assert.Equal("from-environment", configuration["Jwt:Key"]);
+            Assert.Equal("from-vault", configuration["Jwt:Issuer"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variableName, originalValue);
+        }
     }
 
     [Theory]
