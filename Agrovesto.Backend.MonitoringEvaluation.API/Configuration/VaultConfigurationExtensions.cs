@@ -44,11 +44,7 @@ public static class VaultConfigurationExtensions
             return options;
         }
 
-        if (options.KvVersion != 2)
-        {
-            throw new VaultConfigurationException(
-                "Moneval requires a Vault KV v2 mount (Vault:KvVersion must be 2).");
-        }
+        options.EnsureSupportedKvVersion();
 
         if (!options.IsConfigured)
         {
