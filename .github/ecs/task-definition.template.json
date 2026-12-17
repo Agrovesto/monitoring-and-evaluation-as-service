@@ -10,11 +10,32 @@
     "cpuArchitecture": "X86_64",
     "operatingSystemFamily": "LINUX"
   },
+  "volumes": [
+    {
+      "name": "moneval-data-protection",
+      "efsVolumeConfiguration": {
+        "fileSystemId": "__PROD_MONEVAL_DATA_PROTECTION_EFS_FILE_SYSTEM_ID__",
+        "rootDirectory": "/",
+        "transitEncryption": "ENABLED",
+        "authorizationConfig": {
+          "accessPointId": "__PROD_MONEVAL_DATA_PROTECTION_EFS_ACCESS_POINT_ID__",
+          "iam": "ENABLED"
+        }
+      }
+    }
+  ],
   "containerDefinitions": [
     {
       "name": "moneval",
       "image": "__IMAGE_URI__",
       "essential": true,
+      "mountPoints": [
+        {
+          "sourceVolume": "moneval-data-protection",
+          "containerPath": "/mnt/moneval-data-protection",
+          "readOnly": false
+        }
+      ],
       "portMappings": [
         {
           "containerPort": 8080,
@@ -25,6 +46,7 @@
         { "name": "ASPNETCORE_ENVIRONMENT", "value": "Production" },
         { "name": "ASPNETCORE_HTTP_PORTS", "value": "8080" },
         { "name": "HEALTHCHECK_PORT", "value": "8080" },
+        { "name": "DataProtection__KeyRingPath", "value": "/mnt/moneval-data-protection" },
         { "name": "AWS_REGION", "value": "__AWS_REGION__" },
         { "name": "Vault__Enabled", "value": "true" },
         { "name": "Vault__ServiceName", "value": "moneval" },
