@@ -186,11 +186,13 @@ internal static class ObservabilityExtensions
             if (options.OpenTelemetryEnabled)
             {
                 var endpoint = FirstNonEmpty(
+                    context.Configuration["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"],
                     context.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"],
                     context.Configuration["OpenTelemetry:Endpoint"])
                     ?? "http://localhost:4317";
 
                 var protocolValue = FirstNonEmpty(
+                    context.Configuration["OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"],
                     context.Configuration["OTEL_EXPORTER_OTLP_PROTOCOL"],
                     context.Configuration["OpenTelemetry:Protocol"],
                     "grpc");
@@ -215,6 +217,7 @@ internal static class ObservabilityExtensions
                     };
 
                     var headers = FirstNonEmpty(
+                        context.Configuration["OTEL_EXPORTER_OTLP_LOGS_HEADERS"],
                         context.Configuration["OTEL_EXPORTER_OTLP_HEADERS"],
                         context.Configuration["OpenTelemetry:Headers"]);
                     if (!string.IsNullOrWhiteSpace(headers))
