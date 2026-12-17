@@ -12,7 +12,7 @@ Applications export OTLP; they do not write directly to Loki, Prometheus or Temp
 
 ## OpenTelemetry contract
 Every service registers traces, metrics and logs using OpenTelemetry and one resource identity:
-- service.name: moneval, wallet, onboarding or input.
+- service.name: moneval-api, wallet-api, onboarding-api or input-api.
 - service.version: assembly/informational version.
 - deployment.environment.name: normalized environment.
 - service.namespace: agrovesto.
