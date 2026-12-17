@@ -173,13 +173,22 @@ public static class MonevalHost
         // ---- Shared platform services --------------------------------------------------
         builder.Services.AddAppServices(builder.Configuration);
 
+        if (!builder.Environment.IsDevelopment()
+            && string.IsNullOrWhiteSpace(builder.Configuration["Outbox:TopicArn"]))
+        {
+            throw new InvalidOperationException(
+                "Outbox:TopicArn must be configured through Vault or runtime configuration outside Development.");
+        }
+
         // The shared registration adds background workers that belong to the monolith.
         // This service only runs its own outbox dispatcher.
         builder.Services.RemoveAll<IHostedService>();
         builder.Services.Configure<OutboxOptions>(options => options.Source = ServiceName);
 
         var awsOptions = builder.Configuration.GetAWSOptions();
-        var regionName = builder.Configuration["AWS:Region"];
+        var regionName = builder.Configuration["AWS:Region"]
+            ?? builder.Configuration["AWS_REGION"]
+            ?? Environment.GetEnvironmentVariable("AWS_REGION");
         if (!string.IsNullOrWhiteSpace(regionName))
         {
             awsOptions.Region = RegionEndpoint.GetBySystemName(regionName);
