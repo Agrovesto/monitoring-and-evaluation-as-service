@@ -1,4 +1,6 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
+using Agrovesto.Backend.MonitoringEvaluation.API.Controllers.V2.Public;
+using Microsoft.AspNetCore.Authorization;
 using Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,6 +31,24 @@ public sealed class HealthCheckTests
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             OptionsOf(new ProbeOptions { DatabaseFailureIsDegraded = degradedOnFailure }),
             NullLogger<DatabaseConnectivityHealthCheck>.Instance);
+    }
+
+    [Fact]
+    public void MonevalBusinessController_RequiresAuthenticatedUser()
+    {
+        var attributes = typeof(Agrovesto.Backend.API.Controllers.V2.Public.MandEController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true);
+
+        Assert.NotEmpty(attributes);
+    }
+
+    [Fact]
+    public void MonevalHealthController_AllowsAnonymousProbes()
+    {
+        var attributes = typeof(MandEHealthController)
+            .GetCustomAttributes(typeof(AllowAnonymousAttribute), inherit: true);
+
+        Assert.NotEmpty(attributes);
     }
 
     // ---- Database --------------------------------------------------------------------
