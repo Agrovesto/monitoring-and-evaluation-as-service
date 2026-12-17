@@ -86,9 +86,10 @@ internal static class TelemetryRegistration
         }
 
         var sampler = BuildSampler(options, configuration, environment);
-        var protocol = options.Protocol;
-        var endpoint = options.Endpoint;
-        var headers = options.Headers;
+        var exporterSettings = ResolveExporterSettings(configuration, options);
+        var protocol = exporterSettings.Protocol;
+        var endpoint = exporterSettings.Endpoint;
+        var headers = exporterSettings.Headers;
         var console = options.ConsoleExporter;
 
         var otel = services.AddOpenTelemetry()
@@ -174,6 +175,37 @@ internal static class TelemetryRegistration
 
         return services;
     }
+
+    internal static (string? Endpoint, OtlpExportProtocol Protocol, string? Headers)
+        ResolveExporterSettings(IConfiguration configuration, TelemetryOptions options)
+    {
+        // Standard OpenTelemetry environment variables take precedence over service-specific
+        // appsettings so ECS/EC2 runtime settings are honoured consistently.
+        var endpoint = FirstNonEmpty(
+            configuration["OTEL_EXPORTER_OTLP_ENDPOINT"],
+            options.Endpoint);
+
+        var protocolValue = FirstNonEmpty(
+            configuration["OTEL_EXPORTER_OTLP_PROTOCOL"],
+            options.Protocol.ToString());
+
+        var headers = FirstNonEmpty(
+            configuration["OTEL_EXPORTER_OTLP_HEADERS"],
+            options.Headers);
+
+        var protocol = protocolValue.Trim().ToLowerInvariant() switch
+        {
+            "grpc" => OtlpExportProtocol.Grpc,
+            "http/protobuf" or "httpprotobuf" => OtlpExportProtocol.HttpProtobuf,
+            _ => throw new InvalidOperationException(
+                "OTEL_EXPORTER_OTLP_PROTOCOL must be 'grpc' or 'http/protobuf'.")
+        };
+
+        return (endpoint, protocol, headers);
+    }
+
+    private static string? FirstNonEmpty(params string?[] values)
+        => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
     private static void ConfigureExporter(OtlpExporterOptions exporter, string? endpoint,
         OtlpExportProtocol protocol, string? headers)
