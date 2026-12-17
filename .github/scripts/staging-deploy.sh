@@ -817,9 +817,11 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   # The active slot keeps serving throughout candidate startup.
   docker rm -f "$TARGET_CONTAINER" >/dev/null 2>&1 || true
 
-  mkdir -p "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"
+  DATA_PROTECTION_DIR="$NOMAOS_STATE_DIR/state/$APP_NAME/data-protection"
 
-  chown 1654:1654 "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"
+  mkdir -p     "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"     "$DATA_PROTECTION_DIR"
+
+  chown 1654:1654     "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"     "$DATA_PROTECTION_DIR"
 
   # Mark candidate for cleanup before creation.
   CANDIDATE_CREATED=true
@@ -839,6 +841,7 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --network nomaos_edge \
     --env-file "$RUNTIME_ENV_FILE" \
     --env "AWS_REGION=$AWS_REGION" \
+    --env "DataProtection__KeyRingPath=/app/data-protection-keys" \
     --env "ASPNETCORE_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "DOTNET_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "ASPNETCORE_URLS=http://+:${TARGET_PORT}" \
@@ -847,6 +850,7 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --env "COMMIT_SHA=$COMMIT_SHA" \
     --env "GIT_SHA=$COMMIT_SHA" \
     --volume "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET:/app/logs" \
+    --volume "$DATA_PROTECTION_DIR:/app/data-protection-keys" \
     "$DEPLOY_IMAGE" >/dev/null
 
   log "attaching candidate to the data network before startup"
