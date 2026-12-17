@@ -185,14 +185,23 @@ internal static class ObservabilityExtensions
 
             if (options.OpenTelemetryEnabled)
             {
-                var endpoint = context.Configuration["OpenTelemetry:Endpoint"]
-                               ?? context.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]
-                               ?? "http://localhost:4317";
+                var endpoint = FirstNonEmpty(
+                    context.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"],
+                    context.Configuration["OpenTelemetry:Endpoint"])
+                    ?? "http://localhost:4317";
 
-                var protocol = string.Equals(context.Configuration["OpenTelemetry:Protocol"], "HttpProtobuf",
-                    StringComparison.OrdinalIgnoreCase)
-                    ? OtlpProtocol.HttpProtobuf
-                    : OtlpProtocol.Grpc;
+                var protocolValue = FirstNonEmpty(
+                    context.Configuration["OTEL_EXPORTER_OTLP_PROTOCOL"],
+                    context.Configuration["OpenTelemetry:Protocol"],
+                    "grpc");
+
+                var protocol = protocolValue.Trim().ToLowerInvariant() switch
+                {
+                    "http/protobuf" or "httpprotobuf" => OtlpProtocol.HttpProtobuf,
+                    "grpc" => OtlpProtocol.Grpc,
+                    _ => throw new InvalidOperationException(
+                        "OTEL_EXPORTER_OTLP_PROTOCOL must be 'grpc' or 'http/protobuf'.")
+                };
 
                 configuration.WriteTo.OpenTelemetry(openTelemetry =>
                 {
@@ -205,7 +214,9 @@ internal static class ObservabilityExtensions
                         ["deployment.environment"] = context.HostingEnvironment.EnvironmentName
                     };
 
-                    var headers = context.Configuration["OpenTelemetry:Headers"];
+                    var headers = FirstNonEmpty(
+                        context.Configuration["OTEL_EXPORTER_OTLP_HEADERS"],
+                        context.Configuration["OpenTelemetry:Headers"]);
                     if (!string.IsNullOrWhiteSpace(headers))
                     {
                         openTelemetry.Headers = headers
@@ -223,6 +234,9 @@ internal static class ObservabilityExtensions
     /// Registers the process lifecycle with <see cref="StartupTracker"/> and surfaces Serilog's
     /// self-diagnostics on stderr. Call after <c>builder.Build()</c>.
     /// </summary>
+    private static string? FirstNonEmpty(params string?[] values)
+        => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
     public static void AttachTelemetryLogging(WebApplication app)
     {
         var options = app.Services.GetService<IOptions<LoggingOptions>>()?.Value ?? new LoggingOptions();
