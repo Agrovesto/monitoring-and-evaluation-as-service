@@ -238,8 +238,7 @@ internal static class ObservabilityExtensions
             app.Logger.LogInformation(
                 "monitoring-evaluation ready. Started {Uptime:0.0}s ago; telemetry exporting to {Collector}",
                 (DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds,
-                app.Configuration["OpenTelemetry:Endpoint"]
-                ?? app.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]
+                OtlpConfiguration.ResolveEndpoint(app.Configuration)
                 ?? "unset (OTLP default localhost:4317)");
         });
     }
