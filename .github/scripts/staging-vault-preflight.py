@@ -121,7 +121,11 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
     for key in required_keys:
         from_vault = _secret_value(secret_data, key)
         from_environment = _runtime_value(values, key)
-        available = from_vault if from_vault is not None else from_environment
+        available = (
+            from_vault
+            if isinstance(from_vault, str) and from_vault.strip()
+            else from_environment
+        )
         if not isinstance(available, str) or not available.strip():
             missing.append(key)
 
