@@ -59,8 +59,8 @@ public sealed class SamplerOptions
     public int LatencyThresholdMilliseconds { get; set; } = 500;
 
     /// <summary>
-    /// Force-sample these paths even when the ratio rejects the trace, so health probes and
-    /// the metrics endpoint which run every few seconds never create noise in a sampled backend.
+    /// Exclude high-frequency health probes from tracing so they do not create noise in a
+    /// sampled backend. Application metrics are pushed separately over OTLP.
     /// </summary>
     public string[] ExcludedPaths { get; set; } =
     [
