@@ -98,7 +98,7 @@ class VaultPreflightTests(unittest.TestCase):
                 "Key": "test-signing-key",
                 "Issuer": "nomaos-staging",
                 "Audience": "nomaos-staging-clients",
-            }}}}),
+            }, "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:353833416626:moneval-staging"}}}}),
         ]
         requests = []
 
@@ -140,6 +140,7 @@ class VaultPreflightTests(unittest.TestCase):
             {},
             {"ConnectionStrings": {"DefaultConnection": "test"}},
             {"Jwt": {"Key": "test-key", "Issuer": "nomaos-staging"}},
+            {"Jwt": {"Key": "test-key", "Issuer": "nomaos-staging", "Audience": "clients"}},
         ):
             with self.subTest(secret_data=secret_data):
                 responses = [
@@ -154,6 +155,29 @@ class VaultPreflightTests(unittest.TestCase):
                     vault.VaultPreflightError, "Jwt:"
                 ):
                     vault.preflight_vault(values, opener=fake_opener)
+
+    def test_preflight_rejects_missing_outbox_topic_arn(self):
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+        }
+        responses = [
+            FakeResponse({"auth": {"client_token": "test-token"}}),
+            FakeResponse({"data": {"data": {"Jwt": {
+                "Key": "test-key",
+                "Issuer": "nomaos-staging",
+                "Audience": "nomaos-staging-clients",
+            }}}}),
+        ]
+
+        def fake_opener(request, timeout):
+            return responses.pop(0)
+
+        with self.assertRaisesRegex(vault.VaultPreflightError, "Outbox:TopicArn"):
+            vault.preflight_vault(values, opener=fake_opener)
 
     def test_preflight_rejects_missing_jwt_audience(self):
         values = {
