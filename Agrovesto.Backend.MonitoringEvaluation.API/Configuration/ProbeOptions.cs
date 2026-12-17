@@ -16,9 +16,6 @@ public sealed class ProbeOptions
 
     public int DatabaseTimeoutSeconds { get; set; } = 5;
 
-    /// <summary>Treat the SQL probe as degraded (not unhealthy) on failure. Default: unhealthy.</summary>
-    public bool DatabaseFailureIsDegraded { get; set; }
-
     public DiskProbeOptions Disk { get; set; } = new();
 
     public OutboxProbeOptions Outbox { get; set; } = new();
