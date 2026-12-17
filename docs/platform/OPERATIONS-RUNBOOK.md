@@ -46,7 +46,15 @@ Never enable SQL statement capture, request-body capture or header capture in pr
 4. Confirm the application loaded the required configuration and its readiness check is healthy.
 5. Rotate credentials through the secret manager and restart/redeploy using the normal release workflow. Never edit a running container's environment or commit a replacement secret.
 
-## 5. EC2 / SSM staging release
+## Google Drive service-account credentials
+
+Google Drive credentials must be supplied only at runtime:
+- Preferred: mount the JSON credential from the approved secret manager and set GOOGLE_APPLICATION_CREDENTIALS to the mounted file path.
+- Alternative: inject GOOGLE_DRIVE_CREDENTIALS_JSON from the secret manager. Never set it as a plain GitHub Actions variable or print it.
+- GoogleDrive:CredentialsPath may point only to the mounted secret path; it must never point to a tracked repository file.
+- If a service-account key is found in Git history, revoke/rotate it in Google Cloud immediately, update the secret manager, deploy the replacement and review repository history exposure. Deleting the file from a new commit does not revoke the key or erase previous commits.
+
+## 6. EC2 / SSM staging release
 
 1. Confirm the PR checks and dev ECR image scan passed.
 2. Resolve the immutable image digest; do not deploy a mutable tag alone.
@@ -56,7 +64,7 @@ Never enable SQL statement capture, request-body capture or header capture in pr
 6. Confirm the Nginx upstream switches atomically and the external health check succeeds.
 7. If post-cutover health fails, automatic rollback must restore the previous healthy slot. Capture the workflow run and deployment summary for investigation.
 
-## 6. Production ECS release
+## 7. Production ECS release
 
 1. Use the protected production branch/environment and required approval.
 2. Build and scan the image, push an immutable digest and render the task definition.
@@ -67,7 +75,7 @@ Never enable SQL statement capture, request-body capture or header capture in pr
 
 EC2 SSM scripts and ECS task definitions are separate release mechanisms. Do not reuse EC2 instance credentials for ECS; use task roles and scoped OIDC roles.
 
-## 7. CI failure triage
+## 8. CI failure triage
 
 | Failed check | First investigation |
 |---|---|
@@ -83,7 +91,7 @@ EC2 SSM scripts and ECS task definitions are separate release mechanisms. Do not
 
 Do not set continue-on-error on a blocking scanner or quality gate to make the pipeline green. Upload artifacts on failure, but preserve the failing job status.
 
-## 8. Operational acceptance checklist
+## 9. Operational acceptance checklist
 
 - [ ] /health/live succeeds and contains no dependency probes.
 - [ ] /health/ready checks all required dependencies and returns 503 when a critical dependency is unavailable.
