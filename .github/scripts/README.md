@@ -70,7 +70,7 @@ node. It must have:
 Keep the runtime environment file root-owned with mode `0600`. It must contain
 non-empty `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID`. The SQL
 connection string and JWT key/issuer/audience may be supplied by the KV secret
-or runtime configuration; the preflight validates all four before image pull. `VAULT_ROLE_ID` and
+or runtime configuration; the preflight validates all required application keys before image pull. `VAULT_ROLE_ID` and
 `VAULT_SECRET_ID` must be Base64-encoded UTF-8 values; the application decodes
 them before calling VaultSharp. `VAULT_ADDR` is the actual HTTP(S) endpoint and
 is not Base64-encoded. Staging leaves `Vault:Uri` blank in
