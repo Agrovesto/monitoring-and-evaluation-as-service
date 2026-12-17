@@ -87,6 +87,146 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         private readonly ILogger<MandEActivityManager> _log;
         private readonly IMandEFormulaEngine _formulaEngine;
         private readonly IMandEServiceRepository _mandEServiceRepository;
+
+        /// <summary>
+        /// Resolves and validates the business/organization boundary from persisted memberships.
+        /// Never trusts a businessCode or organizationCode merely because it arrived in a query string.
+        /// </summary>
+        private async Task EnsureBusinessAccessAsync(ListQueryParams args)
+        {
+            if (args is null || string.IsNullOrWhiteSpace(args.UserId))
+            {
+                throw new UnauthorizedAccessException("An authenticated user identity is required.");
+            }
+
+            if (string.IsNullOrWhiteSpace(args.businessCode))
+            {
+                throw new UnauthorizedAccessException("A business code is required.");
+            }
+
+            var businessCode = args.businessCode.Trim();
+            var userId = args.UserId.Trim();
+
+            var business = await _db.Businesses.AsNoTracking()
+                .SingleOrDefaultAsync(x =>
+                    x.BusinessCode == businessCode &&
+                    x.IsActive &&
+                    !x.IsSuspended &&
+                    x.BusinessStatus != Agrovesto.Backend.Core.Enums.BusinessStatus.Deactivated.ToString());
+
+            if (business is null)
+            {
+                throw new UnauthorizedAccessException("The requested business is unavailable.");
+            }
+
+            var isOwner = string.Equals(business.UserId, userId, StringComparison.Ordinal);
+            var isTenantMember = await _db.UserBusinesses.AsNoTracking().AnyAsync(x =>
+                x.UserId == userId &&
+                x.BusinessId == business.BusinessId &&
+                x.IsActive);
+
+            var workerLinks = await _db.BusinessWorkers.AsNoTracking()
+                .Where(x => x.UserId == userId && x.BusinessId == business.BusinessId && x.IsActive)
+                .Select(x => x.OrganizationCode)
+                .Distinct()
+                .ToListAsync();
+
+            var linkedOrganizationCodes = await _db.Organizations.AsNoTracking()
+                .Where(org => org.IsActive &&
+                    (org.BusinessCode == businessCode ||
+                     org.OrganizationBusinesses.Any(link =>
+                         link.BusinessId == business.BusinessId && link.IsActive)))
+                .Select(org => org.OrganizationCode)
+                .Where(code => code != null && code != "")
+                .Distinct()
+                .ToListAsync();
+
+            var organizationOwnerCodes = await _db.Organizations.AsNoTracking()
+                .Where(org => org.UserId == userId && org.IsActive &&
+                    (org.BusinessCode == businessCode ||
+                     org.OrganizationBusinesses.Any(link =>
+                         link.BusinessId == business.BusinessId && link.IsActive)))
+                .Select(org => org.OrganizationCode)
+                .Where(code => code != null && code != "")
+                .Distinct()
+                .ToListAsync();
+
+            var userOrganizationCodes = await _db.UserOrganizations.AsNoTracking()
+                .Where(link => link.UserId == userId && link.IsActive)
+                .Where(link => linkedOrganizationCodes.Contains(link.OrganizationCode))
+                .Select(link => link.OrganizationCode)
+                .Distinct()
+                .ToListAsync();
+
+            var workerOrganizationCodes = workerLinks
+                .Where(code => !string.IsNullOrWhiteSpace(code))
+                .Select(code => code!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var permittedOrganizationCodes = workerOrganizationCodes
+                .Concat(organizationOwnerCodes.Where(code => code != null).Select(code => code!))
+                .Concat(userOrganizationCodes)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var workerHasBusinessWideAccess = workerLinks.Any(string.IsNullOrWhiteSpace);
+            var hasBusinessWideAccess = isOwner || isTenantMember || workerHasBusinessWideAccess;
+
+            if (!hasBusinessWideAccess && permittedOrganizationCodes.Count == 0)
+            {
+                throw new UnauthorizedAccessException("The authenticated user is not a member of the requested business.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(args.organizationCode))
+            {
+                var requestedOrganization = args.organizationCode.Trim();
+                if (!linkedOrganizationCodes.Contains(requestedOrganization, StringComparer.OrdinalIgnoreCase))
+                {
+                    throw new UnauthorizedAccessException("The requested organization is not linked to this business.");
+                }
+
+                if (!hasBusinessWideAccess && !permittedOrganizationCodes.Contains(requestedOrganization))
+                {
+                    throw new UnauthorizedAccessException("The authenticated user is not a member of the requested organization.");
+                }
+
+                args.organizationCode = requestedOrganization;
+            }
+            else if (!hasBusinessWideAccess)
+            {
+                if (permittedOrganizationCodes.Count > 1)
+                {
+                    throw new InvalidOperationException(
+                        "The authenticated user belongs to multiple organizations in this business. Supply organizationCode.");
+                }
+
+                args.organizationCode = permittedOrganizationCodes.Single();
+            }
+            else
+            {
+                args.organizationCode = null;
+            }
+        }
+
+        private async Task<MandEDataset> RequireDatasetAccessAsync(ListQueryParams args, long datasetId)
+        {
+            await EnsureBusinessAccessAsync(args);
+
+            var query = new ListQueryParams
+            {
+                Id = datasetId,
+                businessCode = args.businessCode,
+                organizationCode = args.organizationCode,
+                UserId = args.UserId,
+                PageNumber = 1,
+                PageSize = 1
+            };
+
+            var dataset = (await _mandEServiceRepository.GetDataSetAsync(query))
+                .SingleOrDefault();
+
+            return dataset ?? throw new UnauthorizedAccessException(
+                "The requested dataset does not belong to the authenticated business/organization scope.");
+        }
         public MandEActivityManager(ILogger<MandEActivityManager> log, IFarmerRepository farmerRepository, 
             IBusinessRepository businessRepository, 
             IMandERepositories catalog, IActivityEntryRepository entries,
