@@ -3,7 +3,6 @@ using Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 using Agrovesto.Backend.MonitoringEvaluation.API.Hosting;
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.AspNetCore.Authorization;
-using OpenTelemetry.Metrics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -143,24 +142,16 @@ public sealed class MandEHealthController(
     }
 
     /// <summary>
-    /// Prometheus scrape endpoint. Rendered from the OTel <c>MeterProvider</c> registered
-    /// through <c>AddMonevalObservability</c> so metrics are available both via pull
-    /// (Prometheus) and push (OTLP). Returns 404 when metrics are disabled.
+    /// Prometheus scraping is not registered in this service yet. Metrics are exported
+    /// through the configured OTLP exporter; do not return MeterProvider.ToString() as
+    /// if it were a Prometheus exposition payload.
     /// </summary>
     [HttpGet("metrics")]
     public IActionResult Metrics()
-    {
-        var meterProvider = HttpContext.RequestServices.GetService<MeterProvider>();
-        if (meterProvider is null)
+        => StatusCode(StatusCodes.Status501NotImplemented, new
         {
-            return NotFound(new
-            {
-                message = "Metrics are disabled. Enable OpenTelemetry:Metrics:Enabled."
-            });
-        }
-
-        return Content(meterProvider.ToString(), "text/plain; version=0.0.4; charset=utf-8");
-    }
+            message = "Prometheus scraping is not configured. Use the configured OTLP metrics exporter."
+        });
 
     private async Task<HealthReport> RunAsync(
         Func<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckRegistration, bool> predicate,
