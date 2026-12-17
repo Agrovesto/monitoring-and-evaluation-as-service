@@ -90,7 +90,7 @@ class VaultPreflightTests(unittest.TestCase):
             "VAULT_ROLE_ID": base64.b64encode(role_id.encode()).decode("ascii"),
             "VAULT_SECRET_ID": base64.b64encode(secret_id.encode()).decode("ascii"),
             "Vault__MountPoint": "kv",
-            "Vault__SecretPath": "moneval/staging/appsetting",
+            "Vault__SecretPath": "moneval/staging/appsettings",
         }
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
@@ -115,11 +115,37 @@ class VaultPreflightTests(unittest.TestCase):
         self.assertEqual(role_id, login_body["role_id"])
         self.assertEqual(secret_id, login_body["secret_id"])
         self.assertEqual(
-            "https://vault.example/v1/kv/data/moneval/staging/appsetting",
+            "https://vault.example/v1/kv/data/moneval/staging/appsettings",
             requests[1].full_url,
         )
         self.assertEqual("GET", requests[1].get_method())
         self.assertEqual("test-token", requests[1].get_header("X-vault-token"))
+
+    def test_preflight_rejects_kv_secret_without_jwt_key(self):
+        role_id = "moneval-staging-role"
+        secret_id = "moneval-staging-secret"
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(role_id.encode()).decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(secret_id.encode()).decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+        }
+
+        for secret_data in ({}, {"ConnectionStrings": {"DefaultConnection": "test"}}):
+            with self.subTest(secret_data=secret_data):
+                responses = [
+                    FakeResponse({"auth": {"client_token": "test-token"}}),
+                    FakeResponse({"data": {"data": secret_data}}),
+                ]
+
+                def fake_opener(request, timeout):
+                    return responses.pop(0)
+
+                with self.assertRaisesRegex(
+                    vault.VaultPreflightError, "Jwt:Key"
+                ):
+                    vault.preflight_vault(values, opener=fake_opener)
 
     def test_preflight_rejects_missing_app_role_credential(self):
         with self.assertRaises(vault.VaultPreflightError):
