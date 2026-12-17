@@ -126,8 +126,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
             var workerLinks = await _db.BusinessWorkers.AsNoTracking()
                 .Where(x => x.UserId == userId && x.BusinessId == business.BusinessId && x.IsActive)
-                .Select(x => x.OrganizationCode)
-                .Distinct()
+                .Select(x => new { x.OrganizationCode, x.IsOwner })
                 .ToListAsync();
 
             var linkedOrganizationCodes = await _db.Organizations.AsNoTracking()
@@ -158,8 +157,8 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 .ToListAsync();
 
             var workerOrganizationCodes = workerLinks
-                .Where(code => !string.IsNullOrWhiteSpace(code))
-                .Select(code => code!)
+                .Where(worker => !string.IsNullOrWhiteSpace(worker.OrganizationCode))
+                .Select(worker => worker.OrganizationCode!)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var permittedOrganizationCodes = workerOrganizationCodes
@@ -167,7 +166,9 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 .Concat(userOrganizationCodes)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            var workerHasBusinessWideAccess = workerLinks.Any(string.IsNullOrWhiteSpace);
+            // Business-wide worker access is explicit. An ordinary worker with no
+            // assigned organization must not gain access to every organization.
+            var workerHasBusinessWideAccess = workerLinks.Any(worker => worker.IsOwner);
             var hasBusinessWideAccess = isOwner || isTenantMember || workerHasBusinessWideAccess;
 
             if (!hasBusinessWideAccess && permittedOrganizationCodes.Count == 0)
