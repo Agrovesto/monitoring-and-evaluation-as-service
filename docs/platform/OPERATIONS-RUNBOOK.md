@@ -31,7 +31,7 @@ A degraded optional dependency should not remove an otherwise ready service from
 ## 3. Logs, metrics and traces
 
 - Logs: query Loki by service, environment, level and bounded operation fields. Search by trace_id when correlating an individual request. Avoid queries by user/account identifiers.
-- Metrics: inspect request rate, error ratio, latency percentiles, runtime/process saturation, dependency duration, outbox backlog and service-specific business counters.
+- Metrics: inspect request rate, error ratio, latency percentiles, runtime saturation, dependency duration, outbox backlog and service-specific business counters.
 - Traces: search Tempo/Jaeger by service, environment, operation, status and trace id. Confirm parent/child relationships and outbound dependency spans.
 - Collector: check Alloy/Collector receiver/exporter health, queue saturation, retry/drop counters and backend connectivity. A service can be healthy while telemetry export is failing.
 - Validate logs, metrics and traces independently; do not infer all three are healthy from a single green dashboard panel.
