@@ -214,7 +214,7 @@ public sealed class VaultConfigurationTests
         try
         {
             Environment.SetEnvironmentVariable("VAULT_ADDR", "https://vault.example:8200");
-            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsetting" };
+            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsettings" };
 
             VaultConfigurationExtensions.ApplyEnvironmentOverrides(options);
 
