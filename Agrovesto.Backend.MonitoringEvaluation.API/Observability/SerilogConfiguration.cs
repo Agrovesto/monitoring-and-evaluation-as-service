@@ -197,7 +197,11 @@ internal static class ObservabilityExtensions
                     _ => throw new InvalidOperationException("OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf or grpc.")
                 };
 
-                openTelemetry.ResourceAttributes = new Dictionary<string, object>
+                configuration.WriteTo.OpenTelemetry(openTelemetry =>
+                {
+                    openTelemetry.Endpoint = endpoint;
+                    openTelemetry.Protocol = protocol;
+                    openTelemetry.ResourceAttributes = new Dictionary<string, object>
                     {
                         ["service.name"] = serviceName,
                         ["service.version"] = serviceVersion,
