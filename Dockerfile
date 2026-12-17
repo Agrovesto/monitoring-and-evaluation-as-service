@@ -70,7 +70,9 @@ ARG COMMIT_SHA=unknown
 ARG BUILD_VERSION=0.0.0
 ARG BUILT_AT=unknown
 
-ENV COMMIT_SHA=$COMMIT_SHA
+ENV COMMIT_SHA=$COMMIT_SHA \
+    APP_VERSION=$BUILD_VERSION \
+    GIT_SHA=$COMMIT_SHA
 
 LABEL org.opencontainers.image.title="moneval-api" \
       org.opencontainers.image.source="https://github.com/Agrovesto/monitoring-and-evaluation-as-service" \
