@@ -5,6 +5,10 @@ on:
     branches: [devops]
     paths:
       - ".github/workflows/staging.yml"
+      - ".github/workflows/prod.yml"
+      - ".github/ecs/task-definition.template.json"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/Hosting/MonevalHost.cs"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json"
       - ".github/scripts/staging-*"
       - ".github/scripts/tests/**"
       - "Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultOptions.cs"
@@ -49,11 +53,12 @@ jobs:
       - name: Validate YAML syntax
         run: |
           ruby -e 'require "yaml"; YAML.load_file(".github/workflows/staging.yml", aliases: true)'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/prod.yml", aliases: true)'
           ruby -e 'require "yaml"; YAML.load_file(".github/workflows/dev.yml", aliases: true)'
 
       - name: Validate GitHub Actions workflow expressions and schema
         run: |
-          go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/staging.yml .github/workflows/dev.yml
+          go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/staging.yml .github/workflows/prod.yml .github/workflows/dev.yml
 
       - name: Check Moneval deployment and Vault configuration contract
         run: |
@@ -72,6 +77,12 @@ jobs:
           grep -Fq -- '--network nomaos_data' .github/scripts/staging-deploy.sh
           grep -Fq -- '--mount "type=bind,src=$RUNTIME_ENV_FILE,dst=/runtime.env,readonly"' .github/scripts/staging-deploy.sh
           grep -Fq -- 'python /staging-vault-preflight.py --env-file /runtime.env' .github/scripts/staging-deploy.sh
+          grep -Fq 'DataProtection__KeyRingPath=/app/data-protection-keys' .github/scripts/staging-deploy.sh
+          grep -Fq -- '--volume "$DATA_PROTECTION_DIR:/app/data-protection-keys"' .github/scripts/staging-deploy.sh
+          grep -Fq '.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeyRingPath))' Agrovesto.Backend.MonitoringEvaluation.API/Hosting/MonevalHost.cs
+          grep -Fq 'DataProtection:KeyRingPath' Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json
+          grep -Fq 'PROD_MONEVAL_DATA_PROTECTION_EFS_FILE_SYSTEM_ID' .github/workflows/prod.yml
+          grep -Fq 'PROD_MONEVAL_DATA_PROTECTION_EFS_ACCESS_POINT_ID' .github/workflows/prod.yml
           grep -Fq 'VaultAppRoleCredentialDecoder.DecodeBase64' Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs
           ! grep -Eq 'input-api|input_api|5013|5014|agrovesto-dev-input' .github/workflows/staging.yml .github/scripts/staging-deploy.sh
           python3 - <<'PY'
@@ -82,5 +93,20 @@ jobs:
           assert settings["MountPoint"] == "kv"
           assert settings["SecretPath"] == "moneval/staging/appsettings"
           assert settings["FailOnError"] is True
+
+          with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json", encoding="utf-8") as stream:
+              app = json.load(stream)
+          assert "DataProtection:KeyRingPath" in app["Vault"]["RequiredKeys"]
+
+          with open(".github/ecs/task-definition.template.json", encoding="utf-8") as stream:
+              task = json.load(stream)
+          key_ring = next(volume for volume in task["volumes"] if volume["name"] == "moneval-data-protection")
+          efs = key_ring["efsVolumeConfiguration"]
+          assert efs["transitEncryption"] == "ENABLED"
+          assert efs["authorizationConfig"]["iam"] == "ENABLED"
+          assert efs["fileSystemId"] == "__PROD_MONEVAL_DATA_PROTECTION_EFS_FILE_SYSTEM_ID__"
+          container = next(item for item in task["containerDefinitions"] if item["name"] == "moneval")
+          assert any(mount["sourceVolume"] == "moneval-data-protection" and not mount["readOnly"] for mount in container["mountPoints"])
+          assert any(env["name"] == "DataProtection__KeyRingPath" and env["value"] == "/mnt/moneval-data-protection" for env in container["environment"])
           PY
           echo "Moneval deployment and Vault configuration assertions passed."
