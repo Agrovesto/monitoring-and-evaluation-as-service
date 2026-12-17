@@ -175,6 +175,12 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
             "required non-empty configuration keys: " + ", ".join(missing_keys) + "."
         )
 
+    jwt_key = secret_value("Jwt:Key")
+    if len(jwt_key.encode("utf-8")) < 32:
+        raise VaultPreflightError(
+            "Vault configuration key Jwt:Key must contain at least 32 UTF-8 bytes for HS256."
+        )
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
