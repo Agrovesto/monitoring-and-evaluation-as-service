@@ -262,6 +262,29 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
+    public void RequiredKeyValidator_RejectsJwtKeyShorterThanHmacSha256Minimum()
+    {
+        var configuration = TestConfiguration.With(("Jwt:Key", "short-key"));
+
+        var exception = Assert.Throws<VaultConfigurationException>(() =>
+            RequiredKeyValidator.EnsureMinimumUtf8Length(configuration, "Jwt:Key", 32));
+
+        Assert.Contains("at least 32 UTF-8 bytes", exception.Message);
+    }
+
+    [Fact]
+    public void RequiredKeyValidator_AcceptsJwtKeyAtHmacSha256Minimum()
+    {
+        var configuration = TestConfiguration.With(
+            ("Jwt:Key", "12345678901234567890123456789012"));
+
+        var exception = Record.Exception(() =>
+            RequiredKeyValidator.EnsureMinimumUtf8Length(configuration, "Jwt:Key", 32));
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
     public void RequiredKeyValidator_ReportsMissingKeys()
     {
         var configuration = TestConfiguration.With(("Jwt:Key", "present"));
