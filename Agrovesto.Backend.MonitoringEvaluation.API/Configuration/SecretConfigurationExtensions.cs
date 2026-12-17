@@ -2,20 +2,20 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.CommandLine;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Configuration.Memory;
+using Microsoft.Extensions.Configuration.UserSecrets;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
 /// <summary>
-/// Adds a reloadable in-memory configuration source so secrets fetched from Vault can be
-/// merged into configuration without rebuilding it. Values added through this provider win
-/// over appsettings*.json but lose to environment variables added by the host.
+/// Inserts a reloadable in-memory configuration source for Vault secrets. Precedence is
+/// appsettings*.json < Vault < user-secrets < environment variables < command-line values.
 /// </summary>
 public static class SecretConfigurationExtensions
 {
     /// <summary>
-    /// Adds flattened Vault values after appsettings/user-secrets but before environment
+    /// Adds flattened Vault values after JSON defaults but before user-secrets, environment
     /// variables and command-line values. This preserves the intended precedence:
-    /// explicit runtime overrides win, Vault wins over JSON defaults and empty placeholders.
+    /// explicit local/runtime overrides win, Vault wins over JSON defaults and empty placeholders.
     /// </summary>
     /// <remarks>
     /// ConfigurationManager rebuilds its providers when a source is inserted. Inserting
@@ -42,13 +42,14 @@ public static class SecretConfigurationExtensions
             return;
         }
 
-        // The default WebApplication configuration order puts appsettings and user-secrets
-        // before environment variables and command-line values. Insert Vault immediately
-        // before the first of those explicit override providers.
+        // The default WebApplication configuration order puts JSON first, followed by
+        // user-secrets (Development), environment variables, and command-line values.
+        // Insert before the first explicit override provider so all of them keep precedence.
         var insertionIndex = configuration.Sources.Count;
         for (var index = 0; index < configuration.Sources.Count; index++)
         {
-            if (configuration.Sources[index] is EnvironmentVariablesConfigurationSource
+            if (configuration.Sources[index] is UserSecretsConfigurationSource
+                or EnvironmentVariablesConfigurationSource
                 or CommandLineConfigurationSource)
             {
                 insertionIndex = index;
