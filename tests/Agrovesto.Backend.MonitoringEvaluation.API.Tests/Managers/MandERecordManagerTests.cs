@@ -245,8 +245,14 @@ public sealed class MandERecordManagerTests
     {
         var harness = new MandEManagerHarness();
         harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
-        harness.Repository.SeedRecord(new MandERecord { Id = 1, MandEDatasetId = 1, DataJson = "" });
-        harness.Repository.SeedRecord(new MandERecord { Id = 2, MandEDatasetId = 1, DataJson = "null" });
+        harness.Repository.SeedRecord(new MandERecord
+        {
+            Id = 1, MandEDatasetId = 1, BelongToBusinessCode = "BIZ-001", DataJson = ""
+        });
+        harness.Repository.SeedRecord(new MandERecord
+        {
+            Id = 2, MandEDatasetId = 1, BelongToBusinessCode = "BIZ-001", DataJson = "null"
+        });
 
         var records = (await harness.Manager.GetDataSetRecordsAsync(1, MandEManagerHarness.Query()))
             .ToList();
