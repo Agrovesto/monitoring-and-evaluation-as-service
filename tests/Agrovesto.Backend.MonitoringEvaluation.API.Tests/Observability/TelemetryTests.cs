@@ -76,6 +76,36 @@ public sealed class TelemetryTests
     }
 
     [Fact]
+    public void OtlpConfiguration_UsesStandardEnvironmentVariablesBeforeSectionDefaults()
+    {
+        var configuration = TestConfiguration.With(
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://alloy:4318"),
+            ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"),
+            ("OTEL_EXPORTER_OTLP_HEADERS", "authorization=Bearer test"),
+            ("OpenTelemetry:Endpoint", "http://localhost:4317"),
+            ("OpenTelemetry:Protocol", "Grpc"));
+
+        Assert.Equal("http://alloy:4318", OtlpConfiguration.ResolveEndpoint(configuration));
+        Assert.Equal("http/protobuf", OtlpConfiguration.ResolveProtocol(configuration));
+        Assert.Equal("authorization=Bearer test", OtlpConfiguration.ResolveHeaders(configuration));
+        Assert.True(OtlpConfiguration.UsesHttpProtobuf(configuration));
+    }
+
+    [Fact]
+    public void OtlpConfiguration_FallsBackToOpenTelemetrySectionSettings()
+    {
+        var configuration = TestConfiguration.With(
+            ("OpenTelemetry:Endpoint", "http://collector:4317"),
+            ("OpenTelemetry:Protocol", "Grpc"),
+            ("OpenTelemetry:Headers", "x-tenant=test"));
+
+        Assert.Equal("http://collector:4317", OtlpConfiguration.ResolveEndpoint(configuration));
+        Assert.Equal("Grpc", OtlpConfiguration.ResolveProtocol(configuration));
+        Assert.Equal("x-tenant=test", OtlpConfiguration.ResolveHeaders(configuration));
+        Assert.False(OtlpConfiguration.UsesHttpProtobuf(configuration));
+    }
+
+    [Fact]
     public void TelemetryOptions_HasSafeDefaults()
     {
         var options = new TelemetryOptions();
