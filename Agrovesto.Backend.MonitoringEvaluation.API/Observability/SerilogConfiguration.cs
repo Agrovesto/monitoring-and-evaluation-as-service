@@ -102,7 +102,24 @@ public sealed class RedactingDestructuringPolicy : IDestructuringPolicy
     public const string Redacted = "***";
 
     public static bool IsSensitiveKey(string key)
-        => SensitiveKeyMarkers.Any(marker => key.Contains(marker, StringComparison.OrdinalIgnoreCase));
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+
+        if (SensitiveKeyMarkers
+            .Where(marker => !string.Equals(marker, "pin", StringComparison.OrdinalIgnoreCase))
+            .Any(marker => key.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        // Avoid treating ordinary words such as "ShippingAddress" as a PIN field.
+        return key.Equals("pin", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("pin", StringComparison.OrdinalIgnoreCase)
+            || key.EndsWith("pin", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static object? Redact(string key, object? value)
         => IsSensitiveKey(key) && value is not null ? Redacted : value;
