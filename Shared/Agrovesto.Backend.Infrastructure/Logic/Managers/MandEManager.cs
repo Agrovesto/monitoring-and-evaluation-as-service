@@ -374,6 +374,10 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                     return Enumerable.Empty<MandEFieldDefinition>();
                 return await _catalog.AddBulkFieldDefinitionAsync(toInsert);
             }
+            catch (UnauthorizedAccessException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 throw new Exception($"{ex.Message}", ex);
@@ -996,6 +1000,10 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
                 await _mandEServiceRepository.UpdateRecordAsync(record);
                 MonevalMeters.RecordsUpdated.Add(1, new KeyValuePair<string, object?>("dataset_id", record.MandEDatasetId));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
