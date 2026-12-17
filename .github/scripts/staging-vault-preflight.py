@@ -115,7 +115,7 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
         raise VaultPreflightError("Vault AppRole login did not return a client token.")
 
     mount = values.get("Vault__MountPoint", "kv").strip().strip("/")
-    secret_path = values.get("Vault__SecretPath", "moneval/staging/appsetting").strip().strip("/")
+    secret_path = values.get("Vault__SecretPath", "moneval/staging/appsettings").strip().strip("/")
     if not mount or not secret_path:
         raise VaultPreflightError("Vault KV mount point and secret path must be configured.")
 
@@ -146,6 +146,20 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
     if not isinstance(secret_data, dict):
         raise VaultPreflightError(
             f"Vault returned no KV v2 data at kv/{mount}/{secret_path}."
+        )
+
+    # The host cannot start without this signing key. Accept either a nested
+    # {"Jwt": {"Key": "..."}} object or a flattened {"Jwt:Key": "..."} field.
+    jwt_key = secret_data.get("Jwt:Key")
+    if jwt_key is None:
+        jwt_section = secret_data.get("Jwt")
+        if isinstance(jwt_section, dict):
+            jwt_key = jwt_section.get("Key")
+
+    if not isinstance(jwt_key, str) or not jwt_key.strip():
+        raise VaultPreflightError(
+            f"Vault KV secret at kv/{mount}/{secret_path} is missing "
+            "the required non-empty configuration key Jwt:Key."
         )
 
 
