@@ -61,7 +61,6 @@ jobs:
         uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341 # v3.99.0
         with:
           extra_args: --only-verified
-        continue-on-error: true
 
       - name: Trivy repo scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -73,7 +72,6 @@ jobs:
           format: table
           exit-code: "1"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
   # =========================================================================
   # PR: IaC scan (Checkov)
@@ -292,7 +290,6 @@ jobs:
         env:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        continue-on-error: true
 
       - name: Publish test results
         if: always() && steps.tests.outcome != 'skipped'
@@ -361,7 +358,6 @@ jobs:
             --ignorefile .trivyignore.yaml \
             --exit-code 1 \
             "${APP_NAME}:pr-scan"
-        continue-on-error: true
 
       - name: Trivy image scan (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -374,7 +370,7 @@ jobs:
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
           trivyignores: .trivyignore.yaml
-        continue-on-error: true
+
         # Blocking gate: fail the PR when fixable HIGH/CRITICAL image CVEs remain.
 
       - name: Trivy image scan (JSON report)
@@ -388,7 +384,6 @@ jobs:
           output: trivy-image-report.json
           exit-code: "0"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
       - name: Upload Trivy report
         if: always()
@@ -512,7 +507,6 @@ jobs:
           format: table
           exit-code: "0"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
       - name: Summary
         run: |
