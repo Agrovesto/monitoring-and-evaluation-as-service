@@ -28,7 +28,7 @@
 
     <!-- Structured logging -->
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
-    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageReference Include="Serilog.Sinks.OpenTelemetry" Version="4.3.0" />
 
@@ -40,9 +40,9 @@
     <!-- Console exporter is only used when Telemetry:ConsoleExporter is on (local runs);
          it is versioned in lockstep with the core package via the core- tag prefix. -->
     <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.22.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
   </ItemGroup>
 
   <ItemGroup>
