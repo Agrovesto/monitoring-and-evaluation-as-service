@@ -44,6 +44,12 @@ public static class VaultConfigurationExtensions
             return options;
         }
 
+        if (options.KvVersion != 2)
+        {
+            throw new VaultConfigurationException(
+                "Moneval requires a Vault KV v2 mount (Vault:KvVersion must be 2).");
+        }
+
         if (!options.IsConfigured)
         {
             var message = options.SecretId is "" ? "role/secret credentials" : "credentials";
