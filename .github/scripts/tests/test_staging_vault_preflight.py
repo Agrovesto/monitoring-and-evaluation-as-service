@@ -168,7 +168,7 @@ class VaultPreflightTests(unittest.TestCase):
 
         vault.preflight_vault(values, opener=lambda request, timeout: responses.pop(0))
 
-    def test_preflight_rejects_missing_issuer_audience_or_database_connection(self):
+    def test_preflight_rejects_missing_jwt_database_or_outbox_configuration(self):
         values = {
             "VAULT_ADDR": "https://vault.example",
             "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
