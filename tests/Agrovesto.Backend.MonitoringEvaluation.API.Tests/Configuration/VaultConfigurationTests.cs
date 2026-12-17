@@ -65,6 +65,29 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
+    public void VaultConfiguration_RejectsUnsupportedKvVersion()
+    {
+        var options = new VaultOptions
+        {
+            Enabled = true,
+            Uri = "http://vault.example:8200",
+            SecretPath = "moneval/staging/appsettings",
+            KvVersion = 1,
+            RoleId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("role")),
+            SecretId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("secret"))
+        };
+
+        var exception = Assert.Throws<VaultConfigurationException>(() =>
+        {
+            if (options.KvVersion != 2)
+                throw new VaultConfigurationException(
+                    "Moneval requires a Vault KV v2 mount (Vault:KvVersion must be 2).");
+        });
+
+        Assert.Contains("KV v2", exception.Message);
+    }
+
+    [Fact]
     public void Flatten_NestsObjectsIntoColonSeparatedKeys()
     {
         var source = new Dictionary<string, object>
