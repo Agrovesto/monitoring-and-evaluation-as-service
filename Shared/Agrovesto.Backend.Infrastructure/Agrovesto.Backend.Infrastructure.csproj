@@ -110,21 +110,22 @@
     forever. Any High or Critical from any other package still fails the build.
     Revisit if a Community/Commercial Six Labors licence is acquired.
 
-    Versions are the newest patch on the SAME major line the app already targets
-    (net10.0). Keep these aligned with the active runtime major. to "tidy up": that changes the
-    API surface and is a separate, deliberate upgrade.
+    Framework-level transitive pins are aligned with the active net10.0 runtime.
+    These are framework packages, not arbitrary version substitutions for all direct
+    dependencies. Keep vendor-owned packages (for example EPPlus) on their own supported
+    release lines. Npgsql is pinned to the current 10.0 provider line.
 
-      Npgsql 8.0.0                          -> 8.0.9    CVE-2024-32655 (SQL injection)
+    Known advisories that motivated the original transitive pins:
       Microsoft.Extensions.Caching.Memory
-       8.0.0                                -> 8.0.1    CVE-2024-43483
-      System.Text.Json 8.0.0                -> 8.0.6    CVE-2024-30105
+       8.0.0                                -> 10.0.16
+      System.Text.Json 8.0.0                -> 10.0.16
       System.Security.Cryptography.Pkcs
-       8.0.1                                -> 8.0.2    CVE-2026-84008
+       8.0.1                                -> 10.0.16
       System.Security.Cryptography.Xml
-       8.0.2                                -> 8.0.5    CVE-2026-33116
-      System.Formats.Asn1 5.0.0             -> 8.0.2    CVE-2024-38095
+       8.0.2                                -> 10.0.16
+      System.Formats.Asn1 5.0.0             -> 10.0.16
       System.Text.RegularExpressions
-       4.3.0                                -> 4.3.1    CVE-2019-0820
+       4.3.0                                -> 10.0.16
   -->
   <ItemGroup Label="Security pins (transitive)">
     <PackageReference Include="Npgsql" Version="10.0.4" />
