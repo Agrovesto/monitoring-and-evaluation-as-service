@@ -163,7 +163,7 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
             current = current.get(component)
         return current
 
-    required_keys = ("Jwt:Key", "Jwt:Issuer", "Jwt:Audience")
+    required_keys = ("Jwt:Key", "Jwt:Issuer", "Jwt:Audience", "Outbox:TopicArn")
     missing_keys = [
         key for key in required_keys
         if not isinstance(secret_value(key), str) or not secret_value(key).strip()
