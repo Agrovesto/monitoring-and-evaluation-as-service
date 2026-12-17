@@ -111,7 +111,7 @@ Expected secret shape (KV v2, mount `kv`):
 Connection strings are flattened to `ConnectionStrings:DefaultConnection`; JWT keys to
 `Jwt:Key`; nested objects are supported to arbitrary depth.
 
-`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn;DataProtection:KeyRingPath`) is asserted before the host starts. A missing signing key, issuer, audience, database connection, SNS outbox topic or persistent Data Protection key-ring path prevents startup.
+`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn;DataProtection:KeyRingPath`) is asserted before the host starts. A missing signing key, issuer, audience, database connection, SNS outbox topic or persistent Data Protection key-ring path prevents startup. The HS256 signing key must contain at least 32 UTF-8 bytes.
 
 A single read happens during startup; the last outcome is reported by the `vault-secrets` probe
 and cached for `Vault:HealthCacheSeconds` so probes never hammer Vault.
