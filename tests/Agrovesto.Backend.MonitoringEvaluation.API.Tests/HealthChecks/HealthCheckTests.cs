@@ -102,7 +102,7 @@ public sealed class HealthCheckTests
         var result = await check.CheckHealthAsync(Context("vault"));
 
         Assert.Equal(HealthStatus.Healthy, result.Status);
-        Assert.Contains("moneval/staging/appsetting", result.Description);
+        Assert.Contains("moneval/staging/appsettings", result.Description);
         Assert.Equal(7, result.Data["secret_count"]);
     }
 
@@ -127,7 +127,7 @@ public sealed class HealthCheckTests
         Enabled = true,
         Uri = "https://vault.example:8200",
         MountPoint = "kv",
-        SecretPath = "moneval/staging/appsetting",
+        SecretPath = "moneval/staging/appsettings",
         Token = "token",
         RequiredKeys = "Jwt:Key"
     };
@@ -135,13 +135,13 @@ public sealed class HealthCheckTests
     // ---- Startup ---------------------------------------------------------------------
 
     [Fact]
-    public async Task Startup_DegradedWhileBooting_HealthyWhenReady()
+    public async Task Startup_UnhealthyWhileBooting_HealthyWhenReady()
     {
         StartupTracker.Reset();
         var check = new StartupReadinessHealthCheck(OptionsOf(new ProbeOptions()));
 
         var whileBooting = await check.CheckHealthAsync(Context("startup"));
-        Assert.Equal(HealthStatus.Degraded, whileBooting.Status);
+        Assert.Equal(HealthStatus.Unhealthy, whileBooting.Status);
 
         StartupTracker.MarkReady();
         var ready = await check.CheckHealthAsync(Context("startup"));
@@ -222,6 +222,24 @@ public sealed class HealthCheckTests
 
         Assert.Equal(HealthStatus.Healthy, result.Status);
         Assert.Contains("disabled", result.Description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Outbox_IsUnhealthyWhenRequiredDatabaseSchemaCannotBeQueried()
+    {
+        // No DataContext registration simulates a missing outbox schema/provider dependency.
+        var scopeFactory = new ServiceCollection()
+            .BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
+        var check = new OutboxQueueHealthCheck(
+            scopeFactory,
+            OptionsOf(new ProbeOptions { Outbox = new OutboxProbeOptions { Enabled = true } }),
+            NullLogger<OutboxQueueHealthCheck>.Instance);
+
+        var result = await check.CheckHealthAsync(Context("outbox"));
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Contains("Outbox probe failed", result.Description);
     }
 
     [Fact]
