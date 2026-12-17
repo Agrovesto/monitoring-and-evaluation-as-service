@@ -62,6 +62,8 @@ jobs:
       VAULT_ADDR_SECRET_ARN: ${{ vars.PROD_VAULT_ADDR_SECRET_ARN }}
       VAULT_ROLE_ID_SECRET_ARN: ${{ vars.PROD_VAULT_ROLE_ID_SECRET_ARN }}
       VAULT_SECRET_ID_SECRET_ARN: ${{ vars.PROD_VAULT_SECRET_ID_SECRET_ARN }}
+      DATA_PROTECTION_EFS_FILE_SYSTEM_ID: ${{ vars.PROD_MONEVAL_DATA_PROTECTION_EFS_FILE_SYSTEM_ID }}
+      DATA_PROTECTION_EFS_ACCESS_POINT_ID: ${{ vars.PROD_MONEVAL_DATA_PROTECTION_EFS_ACCESS_POINT_ID }}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.PROD_OTEL_EXPORTER_OTLP_ENDPOINT || 'http://alloy.monitoring.internal:4318' }}
       OTEL_EXPORTER_OTLP_PROTOCOL: ${{ vars.PROD_OTEL_EXPORTER_OTLP_PROTOCOL || 'http/protobuf' }}
       OTEL_TRACE_SAMPLING_RATIO: ${{ vars.PROD_OTEL_TRACE_SAMPLING_RATIO || '0.1' }}
@@ -82,6 +84,7 @@ jobs:
             AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE
             ECS_EXECUTION_ROLE_ARN ECS_TASK_ROLE_ARN
             VAULT_ADDR_SECRET_ARN VAULT_ROLE_ID_SECRET_ARN VAULT_SECRET_ID_SECRET_ARN
+            DATA_PROTECTION_EFS_FILE_SYSTEM_ID DATA_PROTECTION_EFS_ACCESS_POINT_ID
           )
           for name in "${required[@]}"; do
             if [[ -z "${!name:-}" ]]; then
@@ -137,6 +140,8 @@ jobs:
             --arg vaultAddressArn "$VAULT_ADDR_SECRET_ARN" \
             --arg vaultRoleArn "$VAULT_ROLE_ID_SECRET_ARN" \
             --arg vaultSecretArn "$VAULT_SECRET_ID_SECRET_ARN" \
+            --arg efsFileSystemId "$DATA_PROTECTION_EFS_FILE_SYSTEM_ID" \
+            --arg efsAccessPointId "$DATA_PROTECTION_EFS_ACCESS_POINT_ID" \
             --arg otlpEndpoint "$OTEL_EXPORTER_OTLP_ENDPOINT" \
             --arg otlpProtocol "$OTEL_EXPORTER_OTLP_PROTOCOL" \
             --arg samplingRatio "$OTEL_TRACE_SAMPLING_RATIO" \
@@ -144,6 +149,11 @@ jobs:
               .family = $family
               | .executionRoleArn = $executionRoleArn
               | .taskRoleArn = $taskRoleArn
+              | .volumes |= map(
+                  if .name == "moneval-data-protection" then
+                    .efsVolumeConfiguration.fileSystemId = $efsFileSystemId
+                    | .efsVolumeConfiguration.authorizationConfig.accessPointId = $efsAccessPointId
+                  else . end)
               | .containerDefinitions |= map(
                   if .name == "moneval" then
                     .image = $image
