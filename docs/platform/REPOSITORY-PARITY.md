@@ -28,7 +28,7 @@ All repositories also contain:
 | Health | Different registration names, response writers and dependency coverage | Same liveness/readiness/aggregate/uptime endpoints and JSON schema |
 | Vault | Required-secret checks and readiness semantics differ | KV v2, secure identity, fail-fast config and no secret leakage |
 | Deployment | EC2/SSM and ECS paths differ in health semantics/runtime config | EC2 staging through SSM; protected production ECS |
-| CI | Some security/Sonar steps are allowed to fail without blocking | Blocking build/test/coverage/Sonar/NuGet/Trivy/TruffleHog/Checkov gates |
+| CI | Some security/Sonar steps were allowed to fail without blocking; ImageSharp exception handling differed | Blocking build/test/coverage/Sonar/NuGet/Trivy/TruffleHog/Checkov gates, with only the documented ImageSharp exception |
 
 ## Missing, conflicting and duplicated implementations
 1. Duplicated OTel setup/resource configuration across hosts.
@@ -51,6 +51,8 @@ All repositories also contain:
 - Normalize Vault KV v2/AppRole and AWS default credential chain.
 - Align EC2/SSM blue-green staging and protected ECS production deployment.
 - Make security and Sonar quality gates blocking; publish coverage and audit reports.
+- Review AWS SDK v3-to-v4 API/credential/serialization changes as a separate tested migration; do not force a blind major-version bump.
+- Preserve the existing narrow SixLabors.ImageSharp 3.1.11 exception only while the licence constraint remains valid; track an owner and expiry, and do not waive other high/critical findings.
 - Add parity tests and keep this document current.
 
 ## Validation status
