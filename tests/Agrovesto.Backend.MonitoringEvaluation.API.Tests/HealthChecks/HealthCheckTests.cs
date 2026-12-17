@@ -97,7 +97,11 @@ public sealed class HealthCheckTests
         OptionsTracker.Update(options, success: true, TimeSpan.FromMilliseconds(12), 7, null);
 
         var check = new VaultSecretAvailabilityHealthCheck(OptionsOf(options),
-            TestConfiguration.With(("Jwt:Key", "x")));
+            TestConfiguration.With(
+                ("Jwt:Key", "x"),
+                ("Jwt:Issuer", "issuer"),
+                ("Jwt:Audience", "audience"),
+                ("ConnectionStrings:DefaultConnection", "connection")));
 
         var result = await check.CheckHealthAsync(Context("vault"));
 
@@ -118,7 +122,8 @@ public sealed class HealthCheckTests
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
         Assert.Contains("missing", result.Description, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(["Jwt:Key", "ConnectionStrings:DefaultConnection"],
+        Assert.Equal(
+            ["Jwt:Key", "Jwt:Issuer", "Jwt:Audience", "ConnectionStrings:DefaultConnection"],
             Assert.IsType<List<string>>(result.Data["missing_keys"]));
     }
 
@@ -135,7 +140,7 @@ public sealed class HealthCheckTests
     // ---- Startup ---------------------------------------------------------------------
 
     [Fact]
-    public async Task Startup_DegradedWhileBooting_HealthyWhenReady()
+    public async Task Startup_UnhealthyWhileBooting_HealthyWhenReady()
     {
         StartupTracker.Reset();
         var check = new StartupReadinessHealthCheck();
