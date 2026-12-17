@@ -14,7 +14,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -88,6 +87,10 @@ public static class MonevalHost
         StartupTracker.MarkPhase("configuration+vault", vaultStarted.Elapsed);
         builder.Services.ConfigureResolvedVaultOptions(vaultOptions);
 
+        // Validate every configuration value required to authenticate tokens and connect
+        // to the platform database before the HTTP host starts accepting requests.
+        RequiredKeyValidator.EnsurePresent(builder.Configuration, vaultOptions.RequiredKeysArray);
+
         // ---- Logging: Serilog as the single sink pipeline ---------------------------------
         // Fully qualified: the AWS SNS package also exposes a LoggingOptions type.
         builder.Services.Configure<Observability.LoggingOptions>(
@@ -99,10 +102,12 @@ public static class MonevalHost
             ServiceVersion);
 
         // ---- Data access ---------------------------------------------------------------
-        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException(
-                "ConnectionStrings:DefaultConnection must be supplied by Vault (secret key 'DefaultConnection') " +
-                "or the NOMAOS_ConnectionStrings__DefaultConnection environment variable.");
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection must be supplied by Vault or runtime configuration.");
+        }
 
         builder.Services.AddDbContext<DataContext>(options =>
             options.UseSqlServer(connectionString, sqlOptions =>
@@ -116,8 +121,9 @@ public static class MonevalHost
             .AddDefaultTokenProviders();
 
         // ---- Authentication ------------------------------------------------------------
-        var jwtKey = builder.Configuration["Jwt:Key"]
-            ?? throw new InvalidOperationException("Jwt:Key must be configured (Vault secret key 'Jwt:Key').");
+        var jwtKey = builder.Configuration["Jwt:Key"]!;
+        var jwtIssuer = builder.Configuration["Jwt:Issuer"]!;
+        var jwtAudience = builder.Configuration["Jwt:Audience"]!;
 
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -129,8 +135,8 @@ public static class MonevalHost
                     ValidateAudience = true,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
-                    ValidAudience = builder.Configuration["Jwt:Audience"],
-                    ValidIssuer = builder.Configuration["Jwt:Issuer"],
+                    ValidAudience = jwtAudience,
+                    ValidIssuer = jwtIssuer,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
                     RoleClaimType = "Roles"
                 };
@@ -156,28 +162,23 @@ public static class MonevalHost
             });
 
         // ---- Shared platform services --------------------------------------------------
-        builder.Services.AddAppServices(builder.Configuration);
+        // Register shared request services but do not start the monolith's unrelated
+        // background scheduler in this microservice. Do not remove all IHostedService
+        // registrations: OpenTelemetry and other platform components may own hosted services.
+        builder.Services.AddAppServices(builder.Configuration, registerBackgroundServices: false);
 
-        // The shared registration adds background workers that belong to the monolith.
-        // This service only runs its own outbox dispatcher.
-        builder.Services.RemoveAll<IHostedService>();
+        // This service owns only its Moneval outbox dispatcher.
         builder.Services.Configure<OutboxOptions>(options => options.Source = ServiceName);
 
         var awsOptions = builder.Configuration.GetAWSOptions();
-        var regionName = builder.Configuration["AWS:Region"];
+        var regionName = builder.Configuration.FirstValue("AWS:Region", "AWS_REGION");
         if (!string.IsNullOrWhiteSpace(regionName))
         {
             awsOptions.Region = RegionEndpoint.GetBySystemName(regionName);
         }
 
-        // Credentials must come from the runtime environment (instance role / IRSA), never
-        // config. AWSOptions exposes no AccessKey/SecretKey, so the presence of a
-        // configured Credentials object is the only signal we can honour.
-        if (awsOptions.Credentials is null)
-        {
-            awsOptions.Credentials = new Amazon.Runtime.InstanceProfileAWSCredentials();
-        }
-
+        // Leave Credentials unset so the AWS SDK default credential chain can resolve
+        // EC2 instance-profile, ECS task-role, or IRSA credentials for the runtime.
         builder.Services.AddDefaultAWSOptions(awsOptions);
         builder.Services.AddAWSService<IAmazonSimpleNotificationService>();
         builder.Services.AddHostedService<SnsOutboxDispatcher>();
@@ -243,7 +244,17 @@ public static class MonevalHost
         {
             if (corsOrigins.Length == 0)
             {
-                policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+                // Keep local development convenient, but never turn a missing staging or
+                // production allow-list into a wildcard CORS policy.
+                if (builder.Environment.IsDevelopment())
+                {
+                    policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+                }
+                else
+                {
+                    policy.SetIsOriginAllowed(_ => false).AllowAnyMethod().AllowAnyHeader();
+                }
+
                 return;
             }
 
@@ -324,7 +335,8 @@ public static class MonevalHost
             HealthCheckEndpoint.MapFilter(registration =>
                     registration.Tags.Contains(ProbeOptions.DatabaseTag)
                     || registration.Tags.Contains(ProbeOptions.SecretsTag)
-                    || registration.Tags.Contains(ProbeOptions.HostTag),
+                    || registration.Tags.Contains(ProbeOptions.HostTag)
+                    || registration.Tags.Contains(ProbeOptions.StartupTag),
                 ServiceName, ServiceVersion));
         app.MapHealthChecks("/health/startup",
             HealthCheckEndpoint.MapFilter(registration => registration.Tags.Contains(ProbeOptions.StartupTag),
@@ -363,7 +375,7 @@ public static class MonevalHost
         if (healthOptions.Outbox.Enabled)
         {
             healthChecks.AddCheck<OutboxQueueHealthCheck>("outbox-queue",
-                failureStatus: HealthStatus.Degraded,
+                failureStatus: HealthStatus.Unhealthy,
                 tags: [ProbeOptions.DatabaseTag],
                 timeout: TimeSpan.FromSeconds(healthOptions.Outbox.TimeoutSeconds));
         }
