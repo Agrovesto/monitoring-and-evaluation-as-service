@@ -133,7 +133,8 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories
 
         public Task<List<MandEFarmActivity>> GetMandELogsAsync(ListQueryParams args)
         {
-            var query = _db.MandEFarmActivities.AsNoTracking();
+            var query = _db.MandEFarmActivities.AsNoTracking()
+                .Where(x => x.BelongToBusinessCode == args.businessCode);
 
             if (!string.IsNullOrWhiteSpace(args.organizationCode))
             {
@@ -149,7 +150,8 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories
         {
             var query = _db.MandEFarmActivities
                 .AsNoTracking()
-                .Where(x => x.MandESubActivityId == subActivityId);
+                .Where(x => x.MandESubActivityId == subActivityId &&
+                            x.BelongToBusinessCode == args.businessCode);
 
             if (!string.IsNullOrWhiteSpace(args.organizationCode))
             {
