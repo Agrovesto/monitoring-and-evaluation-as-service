@@ -365,7 +365,7 @@ public static class MonevalHost
         if (healthOptions.Outbox.Enabled)
         {
             healthChecks.AddCheck<OutboxQueueHealthCheck>("outbox-queue",
-                failureStatus: HealthStatus.Degraded,
+                failureStatus: HealthStatus.Unhealthy,
                 tags: [ProbeOptions.DatabaseTag],
                 timeout: TimeSpan.FromSeconds(healthOptions.Outbox.TimeoutSeconds));
         }
