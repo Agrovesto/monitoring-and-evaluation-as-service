@@ -18,18 +18,38 @@ namespace Agrovesto.Backend.Infrastructure.ExternalServices
     {
         //
         private readonly DriveService _driveService;
-        private readonly string _jsonFilePath;
         private readonly string _sharedDriveId;
         private readonly string? _rootFolderId;
 
         public GoogleDriveService(IConfiguration config, IHostEnvironment environment)
         {
-            _sharedDriveId = config["GoogleDrive:SharedDriveId"]; // From appsettings.json
-            var jsonPath = Path.Combine(environment.ContentRootPath, config["GoogleDrive:CredentialsPath"]);
+            _sharedDriveId = config["GoogleDrive:SharedDriveId"];
+            _rootFolderId = config["GoogleDrive:RootFolderId"];
 
+            var credentialsJson = config["GoogleDrive:CredentialsJson"]
+                ?? Environment.GetEnvironmentVariable("GOOGLE_DRIVE_CREDENTIALS_JSON");
             GoogleCredential credential;
-            using (var stream = new FileStream(jsonPath, FileMode.Open, FileAccess.Read))
+
+            if (!string.IsNullOrWhiteSpace(credentialsJson))
             {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(credentialsJson));
+                credential = GoogleCredential.FromStream(stream)
+                    .CreateScoped(DriveService.Scope.Drive);
+            }
+            else
+            {
+                var configuredPath = Environment.GetEnvironmentVariable("GOOGLE_APPLICATION_CREDENTIALS")
+                    ?? config["GoogleDrive:CredentialsPath"];
+                if (string.IsNullOrWhiteSpace(configuredPath))
+                    throw new InvalidOperationException("Google Drive credentials are not configured.");
+
+                var credentialPath = Path.IsPathRooted(configuredPath)
+                    ? configuredPath
+                    : Path.Combine(environment.ContentRootPath, configuredPath);
+                if (!System.IO.File.Exists(credentialPath))
+                    throw new InvalidOperationException("Google Drive credentials file is not available.");
+
+                using var stream = System.IO.File.OpenRead(credentialPath);
                 credential = GoogleCredential.FromStream(stream)
                     .CreateScoped(DriveService.Scope.Drive);
             }
