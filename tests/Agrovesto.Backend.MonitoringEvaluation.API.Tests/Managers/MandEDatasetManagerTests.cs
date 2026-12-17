@@ -7,6 +7,31 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Managers;
 public sealed class MandEDatasetManagerTests
 {
     [Fact]
+    public async Task CreateDatasetAsync_RejectsUserWhoIsNotLinkedToBusiness()
+    {
+        var harness = new MandEManagerHarness();
+        var query = MandEManagerHarness.Query();
+        query.UserId = "different-user";
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            harness.Manager.CreateDatasetAsync(new CreateMandEDatasetDto { Name = "Not mine" }, query));
+
+        Assert.Empty(harness.Repository.Datasets);
+    }
+
+    [Fact]
+    public async Task CreateDatasetAsync_RejectsOrganizationOutsideBusiness()
+    {
+        var harness = new MandEManagerHarness();
+        var query = MandEManagerHarness.Query(organizationCode: "ORG-OTHER");
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            harness.Manager.CreateDatasetAsync(new CreateMandEDatasetDto { Name = "Wrong org" }, query));
+
+        Assert.Empty(harness.Repository.Datasets);
+    }
+
+    [Fact]
     public async Task CreateDatasetAsync_PersistsDatasetWithOwnerAndTenant()
     {
         var harness = new MandEManagerHarness();
@@ -53,11 +78,11 @@ public sealed class MandEDatasetManagerTests
     {
         var harness = new MandEManagerHarness(businessExists: false);
 
-        var exception = await Assert.ThrowsAsync<Exception>(() =>
+        var exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             harness.Manager.CreateDatasetAsync(new CreateMandEDatasetDto { Name = "X" },
                 MandEManagerHarness.Query()));
 
-        Assert.Contains("Business does not exist", exception.Message);
+        Assert.Contains("business is unavailable", exception.Message);
         Assert.Empty(harness.Repository.Datasets);
     }
 
@@ -127,7 +152,7 @@ public sealed class MandEDatasetManagerTests
     {
         var harness = new MandEManagerHarness(businessExists: false);
 
-        await Assert.ThrowsAsync<Agrovesto.Backend.Core.Exceptions.BaseException>(
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => harness.Manager.GetDatasetsAsync(MandEManagerHarness.Query()));
     }
 
