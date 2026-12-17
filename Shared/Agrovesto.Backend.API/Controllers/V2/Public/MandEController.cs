@@ -8,6 +8,7 @@ using Agrovesto.Backend.Infrastructure.Logic.Managers;
 using Agrovesto.Backend.Infrastructure.Utilities;
 using CsvHelper.Expressions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using static Agrovesto.Backend.Core.CoreUtils.Constants;
 
@@ -15,6 +16,7 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 {
     [Route("api/v2/m-and-e")]
     [ApiController]
+    [Authorize]
     public class MandEController : BaseController
     {
         private readonly IMandEActivityManager _datasetManager;
