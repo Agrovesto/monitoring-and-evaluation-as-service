@@ -90,6 +90,7 @@ public static class MonevalHost
         // Validate every configuration value required to authenticate tokens and connect
         // to the platform database before the HTTP host starts accepting requests.
         RequiredKeyValidator.EnsurePresent(builder.Configuration, vaultOptions.RequiredKeysArray);
+        RequiredKeyValidator.EnsureMinimumUtf8Length(builder.Configuration, "Jwt:Key", 32);
 
         // ---- Logging: Serilog as the single sink pipeline ---------------------------------
         // Fully qualified: the AWS SNS package also exposes a LoggingOptions type.
