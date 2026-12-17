@@ -35,7 +35,7 @@ The implementations are intentionally not copied wholesale. The convergence targ
 |---|---|---|
 | Target framework | M&E, Wallet and Input on net8.0; Onboarding API/test net10.0 but shared Core/Infrastructure net8.0 | net10.0 for every project |
 | SDK/runtime | Different .NET 8 patch pins and image tags; Onboarding partial .NET 10 migration | SDK 10.0.405 and runtime 10.0.16 everywhere |
-| OTel | Wallet 1.9.0; M&E/Input 1.20.1; Onboarding 1.15.3 API plus 1.11.x instrumentation and beta packages | Compatible stable versions and standard OTLP configuration |
+| OTel | Before migration: Wallet 1.9.0; M&E/Input 1.20.1; Onboarding 1.15.3 API plus older instrumentation | Core/exporter 1.22.0, stable ASP.NET/HTTP/SQL/runtime instrumentation 1.21.0, standard OTLP HTTP/protobuf; prerelease Process/Redis instrumentation deferred |
 | Registration | M&E TelemetryRegistration; Wallet ObservabilityExtensions; Onboarding OpenTelemetryExtensions; Input host-inline setup | Common host extension contract |
 | Logs | Serilog/CloudWatch/file/OTel sinks vary; Onboarding has strongest PII-safe logging | stdout JSON, common redaction/allowlist and trace correlation |
 | Metrics | Input Prometheus exporter; M&E OTLP; Wallet custom metrics without same export contract | OTLP metrics to Alloy/Collector; collector exports to Prometheus |
