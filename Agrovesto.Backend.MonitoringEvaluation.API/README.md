@@ -226,7 +226,7 @@ Serilog's own diagnostics are piped to stderr through `SelfLog`.
   "Vault": {
     "Enabled": true, "Uri": "", "MountPoint": "kv", "SecretPath": "moneval/staging/appsettings",
     "KvVersion": 2, "FailOnError": true, "HealthCacheSeconds": 30,
-    "RequiredKeys": "Jwt:Key;ConnectionStrings:DefaultConnection"
+    "RequiredKeys": "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
   },
   "HealthChecks": {
     "DatabaseTimeoutSeconds": 5, "DatabaseFailureIsDegraded": false,
