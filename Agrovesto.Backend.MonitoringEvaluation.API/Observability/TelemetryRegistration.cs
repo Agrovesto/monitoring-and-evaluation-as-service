@@ -70,6 +70,28 @@ public sealed class SamplerOptions
     ];
 }
 
+internal static class OtlpConfiguration
+{
+    public static string? ResolveEndpoint(IConfiguration configuration, string? fallback = null)
+        => FirstNonEmpty(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"],
+            configuration["OpenTelemetry:Endpoint"], fallback);
+
+    public static string? ResolveHeaders(IConfiguration configuration, string? fallback = null)
+        => FirstNonEmpty(configuration["OTEL_EXPORTER_OTLP_HEADERS"],
+            configuration["OpenTelemetry:Headers"], fallback);
+
+    public static string ResolveProtocol(IConfiguration configuration, string? fallback = null)
+        => FirstNonEmpty(configuration["OTEL_EXPORTER_OTLP_PROTOCOL"],
+            configuration["OpenTelemetry:Protocol"], fallback) ?? "grpc";
+
+    public static bool UsesHttpProtobuf(IConfiguration configuration, string? fallback = null)
+        => ResolveProtocol(configuration, fallback).Equals("http/protobuf", StringComparison.OrdinalIgnoreCase)
+           || ResolveProtocol(configuration, fallback).Equals("httpprotobuf", StringComparison.OrdinalIgnoreCase);
+
+    private static string? FirstNonEmpty(params string?[] values)
+        => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+}
+
 internal static class TelemetryRegistration
 {
     public static IServiceCollection AddMonevalObservability(this IServiceCollection services,
@@ -86,9 +108,11 @@ internal static class TelemetryRegistration
         }
 
         var sampler = BuildSampler(options, configuration, environment);
-        var protocol = options.Protocol;
-        var endpoint = options.Endpoint;
-        var headers = options.Headers;
+        var protocol = OtlpConfiguration.UsesHttpProtobuf(configuration, options.Protocol.ToString())
+            ? OtlpExportProtocol.HttpProtobuf
+            : OtlpExportProtocol.Grpc;
+        var endpoint = OtlpConfiguration.ResolveEndpoint(configuration, options.Endpoint);
+        var headers = OtlpConfiguration.ResolveHeaders(configuration, options.Headers);
         var console = options.ConsoleExporter;
 
         var otel = services.AddOpenTelemetry()
@@ -196,8 +220,8 @@ internal static class TelemetryRegistration
     {
         var sampler = options.Sampler;
 
-        // Standard OTel env var wins when set (0..1).
-        var envRatio = Environment.GetEnvironmentVariable("OTEL_TRACES_SAMPLER_ARG");
+        // Standard OpenTelemetry environment variables override section defaults.
+        var envRatio = configuration["OTEL_TRACES_SAMPLER_ARG"];
         if (double.TryParse(envRatio, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var parsedRatio)
             && parsedRatio is >= 0 and <= 1)
@@ -205,11 +229,18 @@ internal static class TelemetryRegistration
             sampler.Ratio = parsedRatio;
         }
 
-        return sampler.Type.ToLowerInvariant() switch
+        var configuredSampler = configuration["OTEL_TRACES_SAMPLER"];
+        var samplerType = string.IsNullOrWhiteSpace(configuredSampler)
+            ? sampler.Type
+            : configuredSampler.Replace("_", string.Empty, StringComparison.Ordinal).ToLowerInvariant();
+
+        return samplerType.ToLowerInvariant() switch
         {
-            "alwayson" or "always_on" => new AlwaysOnSampler(),
-            "alwaysoff" or "always_off" => new AlwaysOffSampler(),
+            "alwayson" => new AlwaysOnSampler(),
+            "alwaysoff" => new AlwaysOffSampler(),
             "traceidratio" => new TraceIdRatioBasedSampler(sampler.Ratio),
+            "parentbasedalwayson" => new ParentBasedSampler(new AlwaysOnSampler()),
+            "parentbasedalwaysoff" => new ParentBasedSampler(new AlwaysOffSampler()),
             "parentbasedtraceidratio" => new ParentBasedSampler(
                 new TraceIdRatioBasedSampler(sampler.Ratio)),
             "latency" => new LatencyAwareTraceIdRatioSampler(sampler.Ratio,
