@@ -77,12 +77,11 @@ public static class HealthCheckEndpoint
         {
             // A named type, not an anonymous one: this is part of the probe's public
             // JSON contract, and consumers (and tests) need to name it.
-            payload["checks"] = report.Entries.ToDictionary(
-                entry => entry.Key,
-                entry => new HealthCheckSummaryEntry(
-                    entry.Value.Status.ToString(),
-                    entry.Value.Description,
-                    Math.Round(entry.Value.Duration.TotalMilliseconds, 1)));
+            payload["checks"] = report.Entries.Select(entry => new HealthCheckSummaryEntry(
+                entry.Key,
+                entry.Value.Status.ToString(),
+                entry.Value.Status == HealthStatus.Healthy ? "Check passed" : "Check requires attention",
+                Math.Round(entry.Value.Duration.TotalMilliseconds, 1))).ToArray();
         }
 
         return payload;
@@ -90,6 +89,7 @@ public static class HealthCheckEndpoint
 
     /// <summary>One entry in the <c>checks</c> map of a probe response.</summary>
     public sealed record HealthCheckSummaryEntry(
+        [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("description")] string? Description,
         [property: JsonPropertyName("durationMs")] double DurationMs);
