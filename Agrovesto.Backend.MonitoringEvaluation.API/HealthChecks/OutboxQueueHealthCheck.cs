@@ -70,12 +70,12 @@ public sealed class OutboxQueueHealthCheck(
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Outbox health probe timed out after {Timeout}s", options.TimeoutSeconds);
-            return HealthCheckResult.Unhealthy("Outbox probe timed out.", ex);
+            return HealthCheckResult.Unhealthy("Outbox probe timed out; inspect application logs.", ex);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Outbox health probe failed");
-            return HealthCheckResult.Unhealthy($"Outbox probe failed: {ex.Message}", ex);
+            return HealthCheckResult.Unhealthy("Outbox probe failed; required outbox storage is unavailable.", ex);
         }
     }
 }
