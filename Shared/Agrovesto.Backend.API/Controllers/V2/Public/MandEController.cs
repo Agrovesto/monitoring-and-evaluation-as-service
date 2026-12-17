@@ -10,6 +10,7 @@ using CsvHelper.Expressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using static Agrovesto.Backend.Core.CoreUtils.Constants;
 
 namespace Agrovesto.Backend.API.Controllers.V2.Public
@@ -20,10 +21,15 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
     public class MandEController : BaseController
     {
         private readonly IMandEActivityManager _datasetManager;
-        public MandEController(IHttpContextAccessor httpContextAccessor, IMandEActivityManager svc) : base(httpContextAccessor)
+        private readonly ILogger<MandEController> _logger;
 
+        public MandEController(
+            IHttpContextAccessor httpContextAccessor,
+            IMandEActivityManager svc,
+            ILogger<MandEController> logger) : base(httpContextAccessor)
         {
             _datasetManager = svc;
+            _logger = logger;
         }
         // CREATE
         [HttpPost("create-dataset")]
@@ -74,11 +80,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,//"An unexpected error occurred. Please contact your administrator.",
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
@@ -123,11 +139,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
@@ -164,11 +190,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
@@ -226,11 +262,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,//"An unexpected error occurred. Please contact your administrator.",
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
@@ -280,11 +326,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
@@ -346,11 +402,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,//"An unexpected error occurred. Please contact your administrator.",
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
@@ -406,11 +472,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,//"An unexpected error occurred. Please contact your administrator.",
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
@@ -464,11 +540,21 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
                 });
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "M&E authorization failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status403Forbidden, new Response<string>
+                {
+                    Message = "Access denied.",
+                    Succeeded = false,
+                });
+            }
             catch (Exception ex)
             {
-                return StatusCode(400, new Response<string>
+                _logger.LogError(ex, "M&E request failed for user {UserId}", CurrentUserId);
+                return StatusCode(StatusCodes.Status500InternalServerError, new Response<string>
                 {
-                    Message = ex.Message,//"An unexpected error occurred. Please contact your administrator.",
+                    Message = "An unexpected error occurred.",
                     Succeeded = false,
                 });
             }
