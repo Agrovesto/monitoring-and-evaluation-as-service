@@ -15,10 +15,10 @@ public sealed class VaultOptions
     /// <summary>Vault base address, e.g. <c>https://dev-vault.agrovesto.com</c>.</summary>
     public string Uri { get; set; } = string.Empty;
 
-    /// <summary>Base64 AppRole role id. Preferred source: <c>VAULT_ROLE_ID</c>.</summary>
+    /// <summary>Base64-encoded UTF-8 AppRole role id. Preferred source: <c>VAULT_ROLE_ID</c>.</summary>
     public string RoleId { get; set; } = string.Empty;
 
-    /// <summary>Base64 AppRole secret id. Preferred source: <c>VAULT_SECRET_ID</c>.</summary>
+    /// <summary>Base64-encoded UTF-8 AppRole secret id. Preferred source: <c>VAULT_SECRET_ID</c>.</summary>
     public string SecretId { get; set; } = string.Empty;
 
     /// <summary>Optional token; replaces AppRole login when supplied (local debugging / CI).</summary>

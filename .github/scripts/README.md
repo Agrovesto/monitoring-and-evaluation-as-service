@@ -70,16 +70,27 @@ node. It must have:
 Keep the runtime environment file root-owned with mode `0600`. It must contain
 non-empty `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID`, plus the
 database connection string as either `DB_CONNECTION_STRING` or
-`ConnectionStrings__DefaultConnection`. The deploy script normalizes legacy
-keys including `DB_CONNECTION_STRING`, `VAULT_SECRET_PATH`,
-`VAULT_MOUNT_POINT`, `VAULT_ENVIRONMENT`, `VAULT_SERVICE_NAME`,
-`VAULT_ENABLED`, and `REDIS_CONNECTION_STRING` into the corresponding
-.NET configuration keys. Values must be scalar; multiline and duplicate
-normalized keys are rejected.
+`ConnectionStrings__DefaultConnection`. `VAULT_ROLE_ID` and
+`VAULT_SECRET_ID` must be Base64-encoded UTF-8 values; the application decodes
+them before calling VaultSharp. `VAULT_ADDR` is the actual HTTP(S) endpoint and
+is not Base64-encoded. Staging leaves `Vault:Uri` blank in
+`appsettings.Staging.json`, making this host-side value the effective endpoint
+for both the application and the preflight.
+
+The deploy script normalizes legacy keys including `DB_CONNECTION_STRING`,
+`VAULT_SECRET_PATH`, `VAULT_MOUNT_POINT`, `VAULT_ENVIRONMENT`,
+`VAULT_SERVICE_NAME`, `VAULT_ENABLED`, and `REDIS_CONNECTION_STRING`
+into the corresponding .NET configuration keys. Values must be scalar;
+multiline and duplicate normalized keys are rejected.
 
 The Moneval application supplies its staging Vault path in
-`appsettings.Staging.json` (`moneval/staging/appsetting`). The host-side
-runtime file supplies AppRole credentials and required database configuration.
+`appsettings.Staging.json` (`moneval/staging/appsetting`). Before ECR image
+pull or candidate-container creation, the deployment helper decodes the
+Base64 AppRole values, performs an AppRole login, and verifies read access to
+the KV v2 secret. Credentials and the Vault token are never printed. Invalid
+credentials or missing KV policy access stop deployment before the inactive
+slot is touched. The host-side runtime file supplies AppRole credentials and
+required database configuration.
 The deployment container receives `ASPNETCORE_ENVIRONMENT=Staging`,
 `COMMIT_SHA`, and `GIT_SHA`. Its container liveness check uses
 `/health/live`; the deploy script separately checks `/health/ready` from the
