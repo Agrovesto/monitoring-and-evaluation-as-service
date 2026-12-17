@@ -53,7 +53,7 @@ public static class HealthCheckEndpoint
             {
                 name = entry.Key,
                 status = entry.Value.Status.ToString(),
-                description = entry.Value.Description,
+                description = entry.Value.Status == HealthStatus.Healthy ? "Check passed" : "Check requires attention",
                 durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 1)
             })
         };
