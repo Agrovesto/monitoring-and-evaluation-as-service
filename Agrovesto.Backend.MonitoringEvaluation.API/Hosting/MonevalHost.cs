@@ -48,7 +48,9 @@ public static class MonevalHost
 
     /// <summary>Commit the running image was built from, or "unknown" locally.</summary>
     public static string GitSha { get; } =
-        Environment.GetEnvironmentVariable("GIT_SHA") ?? "unknown";
+        Environment.GetEnvironmentVariable("GIT_SHA")
+        ?? Environment.GetEnvironmentVariable("COMMIT_SHA")
+        ?? "unknown";
 
     private static string ResolveVersion()
     {
