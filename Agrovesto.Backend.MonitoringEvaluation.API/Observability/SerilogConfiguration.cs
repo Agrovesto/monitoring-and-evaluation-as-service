@@ -66,6 +66,25 @@ internal sealed class HostContextEnricher : ILogEventEnricher
 }
 
 /// <summary>
+/// Redacts sensitive top-level structured properties after message-template binding.
+/// Destructuring policies alone do not cover scalar properties such as `{Password}`.
+/// </summary>
+internal sealed class SensitivePropertyRedactionEnricher : ILogEventEnricher
+{
+    public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
+    {
+        foreach (var property in logEvent.Properties.ToArray())
+        {
+            if (RedactingDestructuringPolicy.IsSensitiveKey(property.Key))
+            {
+                logEvent.AddOrUpdateProperty(
+                    propertyFactory.CreateProperty(property.Key, RedactingDestructuringPolicy.Redacted));
+            }
+        }
+    }
+}
+
+/// <summary>
 /// Replaces values of sensitive dictionary keys with <c>***</c> before they are serialised.
 /// Only dictionary-like payloads are handled (request headers, config bags); arbitrary
 /// objects are left untouched so logging behaviour is never surprising.
@@ -158,7 +177,9 @@ internal static class ObservabilityExtensions
 
             if (options.RedactSensitiveValues)
             {
-                configuration.Destructure.With(new RedactingDestructuringPolicy());
+                configuration
+                    .Destructure.With(new RedactingDestructuringPolicy())
+                    .Enrich.With(new SensitivePropertyRedactionEnricher());
             }
 
             if (options.ConsoleEnabled)
