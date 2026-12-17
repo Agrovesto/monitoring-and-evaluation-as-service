@@ -171,7 +171,6 @@ jobs:
               /^[ \t]*>[ \t]/ {
                 skip = ($0 ~ /^[ \t]*>[ \t]+SixLabors\.ImageSharp[ \t]/) ? 1 : 0
               }
-              /^[ \t]*$/ { skip = 0 }
               { if (!skip) print }
             ')"
 
