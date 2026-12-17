@@ -35,6 +35,7 @@ required_packages = (
     "OpenTelemetry.Instrumentation.Http",
     "OpenTelemetry.Instrumentation.SqlClient",
     "OpenTelemetry.Instrumentation.Runtime",
+    "OpenTelemetry.Instrumentation.Runtime",
 )
 for package in required_packages:
     require(package in all_projects, f"Required telemetry package missing: {package}")
@@ -54,11 +55,19 @@ if dockerfile.is_file():
 
 sources = list(ROOT.rglob("*.cs"))
 source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sources)
-for endpoint in ("/health/live", "/health/ready", "/health"):
+for endpoint in ("/health/live", "/health/ready", "/health/uptime", "/health"):
     require(endpoint in source_text, f"Application source must register {endpoint}")
 require("AddOpenTelemetry" in source_text, "OpenTelemetry registration is missing")
 require("AddOtlpExporter" in source_text, "OTLP exporter registration is missing")
 require("Vault" in source_text, "Vault integration/health contract is missing")
+require("service.namespace" in source_text or "OTEL_SERVICE_NAMESPACE" in source_text,
+        "Common service.namespace resource identity is missing")
+writer_files = [p for p in sources if p.name in ("HealthCheckEndpoints.cs", "HealthCheckResponseWriter.cs", "HealthCheckJsonResponseWriter.cs", "HealthResponseWriter.cs")]
+require(bool(writer_files), "No health response writer found")
+for writer in writer_files:
+    content = writer.read_text(encoding="utf-8", errors="replace")
+    for field in ("totalDurationMs", "uptimeSeconds", "durationMs", "ready", "timestamp"):
+        require(field in content, f"{writer.relative_to(ROOT)} is missing common health field {field}")
 require(any(token in source_text for token in ("JsonFormatter", "SafeJsonFormatter", "OpenTelemetryEnabled")),
         "Structured JSON/OTLP log pipeline is missing")
 
