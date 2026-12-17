@@ -277,7 +277,7 @@ docker run -d --env-file /opt/moneval/green.env -e ASPNETCORE_HTTP_PORTS=5016 mo
 not expand expressions in that variable at runtime, which is why the image
 carries no port in `ASPNETCORE_URLS`.
 
-Runs as non-root (uid 64198). `HEALTHCHECK` probes
+Runs as non-root (uid 1654), matching the ASP.NET runtime image's `APP_UID`. `HEALTHCHECK` probes
 `/api/v2/m-and-e/health/live` on whichever port the container was told to use.
 Publishing, promotion and rollback are covered in [`../deploy/README.md`](../deploy/README.md).
 
@@ -290,9 +290,10 @@ attribute. Locally they fall back to the assembly version and `unknown`.
 - The `Shared` projects are referenced as-is (this service is a carve-out). Tests and this
   host target only the M&E surface; the shared project still contains ~45 controllers that
   are filtered out at runtime by the controller allow-list.
-- Applies migrations from the **shared** migrations assembly, which includes schemas owned by
-  other services. Do not run `dotnet ef database update` against a shared database outside the
-  platform release process.
+- Does **not** apply EF migrations automatically at startup. The migrations assembly is shared
+  with other services and contains schema changes outside Moneval's ownership. Verify
+  `__EFMigrationsHistory` and apply only the approved pending migrations through the platform
+  database release process; never run an unreviewed `dotnet ef database update` at startup.
 - Set the OTLP collector endpoint with `OTEL_EXPORTER_OTLP_ENDPOINT` or `OpenTelemetry:Endpoint`; the standard environment variable takes precedence
   silently (logged once at startup).
 - Staging runs blue (:5015) and green (:5016) on the same EC2 instance behind nginx; prod runs
