@@ -1,5 +1,7 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
 
@@ -9,6 +11,59 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
 /// </summary>
 public sealed class VaultConfigurationTests
 {
+    [Fact]
+    public void MergeSecrets_ReplacesEmptyAppSettingsPlaceholders()
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["CorsOrigins"] = "",
+            ["OpenTelemetry:Endpoint"] = " "
+        });
+
+        configuration.MergeSecrets(new Dictionary<string, string?>
+        {
+            ["CorsOrigins"] = "https://staging.nomaos.com",
+            ["OpenTelemetry:Endpoint"] = "http://alloy:4317"
+        });
+
+        Assert.Equal("https://staging.nomaos.com", configuration["CorsOrigins"]);
+        Assert.Equal("http://alloy:4317", configuration["OpenTelemetry:Endpoint"]);
+    }
+
+    [Fact]
+    public void ConfigureResolvedVaultOptions_PreservesAppRoleCredentialsAndHealthSettings()
+    {
+        var resolved = new VaultOptions
+        {
+            Enabled = true,
+            Uri = "http://agrovesto-vault:8200",
+            RoleId = "cm9sZS1pZA==",
+            SecretId = "c2VjcmV0LWlk",
+            MountPoint = "kv",
+            SecretPath = "moneval/staging/appsettingss",
+            KvVersion = 2,
+            FailOnError = true,
+            HealthCacheSeconds = 45,
+            RequiredKeys = "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
+        };
+
+        var services = new ServiceCollection();
+        services.ConfigureResolvedVaultOptions(resolved);
+
+        using var provider = services.BuildServiceProvider();
+        var registered = provider.GetRequiredService<IOptions<VaultOptions>>().Value;
+
+        Assert.True(registered.IsConfigured);
+        Assert.Equal(resolved.RoleId, registered.RoleId);
+        Assert.Equal(resolved.SecretId, registered.SecretId);
+        Assert.Equal(resolved.Uri, registered.Uri);
+        Assert.Equal(resolved.SecretPath, registered.SecretPath);
+        Assert.Equal(resolved.RequiredKeys, registered.RequiredKeys);
+        Assert.Equal(resolved.HealthCacheSeconds, registered.HealthCacheSeconds);
+        Assert.True(registered.FailOnError);
+    }
+
     [Fact]
     public void Flatten_NestsObjectsIntoColonSeparatedKeys()
     {
@@ -118,8 +173,8 @@ public sealed class VaultConfigurationTests
 
     [Theory]
     [InlineData("moneval/staging/appsetting", "moneval/staging/appsetting")]
-    [InlineData("/moneval/dev/appsetting", "moneval/dev/appsetting")]
-    [InlineData("kv/moneval/prod/appsetting", "moneval/prod/appsetting")]
+    [InlineData("/moneval/dev/appsettings", "moneval/dev/appsetting")]
+    [InlineData("kv/moneval/prod/appsettings", "moneval/prod/appsetting")]
     public void SecretPath_NeverDoubleMountsTheMountPoint(string configured, string expected)
     {
         // Mirrors the normalisation in VaultConfigurationExtensions.ReadSecretAsync.
