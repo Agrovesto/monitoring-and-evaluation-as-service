@@ -57,7 +57,7 @@ public sealed class DatabaseConnectivityHealthCheck(
         {
             stopwatch.Stop();
             logger.LogWarning(ex, "Database health probe failed");
-            return new HealthCheckResult(FailureStatus, $"Database unreachable: {ex.Message}", ex,
+            return new HealthCheckResult(HealthStatus.Unhealthy, "Database health probe failed; inspect application logs.", ex,
                 new Dictionary<string, object> { ["duration_ms"] = stopwatch.ElapsedMilliseconds });
         }
     }
