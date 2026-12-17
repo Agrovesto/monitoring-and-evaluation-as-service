@@ -39,7 +39,13 @@ The service authenticates with AppRole using `VAULT_ADDR`, `VAULT_ROLE_ID`, and 
 kv/moneval/prod/appsettings
 ```
 
-Development and staging use the staging secret:
+Development uses its development secret:
+
+```text
+kv/moneval/dev/appsetting
+```
+
+Staging uses:
 
 ```text
 kv/moneval/staging/appsettings
@@ -53,7 +59,7 @@ kv/moneval/staging/appsettings
 - OpenTelemetry metrics are exported through OTLP. A Prometheus pull endpoint is not currently implemented; the API `/metrics` route returns `501 Not Implemented` rather than a false exposition payload.
 - Health endpoints are `GET /health/live` (process-only liveness), `GET /health/ready` (readiness, including SQL Server), and `GET /health` (all registered checks). Health responses include process uptime in seconds. Docker liveness uses `/health/live`; the ECS task health check and load-balancer target-group health path use `/health/ready` so tasks with missing secrets or database schema are not considered ready.
 - Application logs are structured JSON on stdout and include `service_name`, `service_environment`, `trace_id`, and `span_id`. Legacy `ILogService` business logs use the same host logger rather than opening a separate Elasticsearch/file sink. ECS forwards stdout to the configured CloudWatch log group. The existing Promtail/Loki pipeline collects that task log stream and sends it to Alloy; this service does not push logs directly to Loki.
-- Prometheus scrape availability can be calculated from its `up` series, for example `100 * avg_over_time(up{job="moneval"}[30d])`. The service also exposes a `service.uptime` gauge, rendered in Prometheus with a seconds unit.
+- The service exports a `service.uptime` metric through OTLP. A downstream collector may expose it to Prometheus according to the collector pipeline; this API does not serve a Prometheus scrape endpoint.
 
 ### Alloy and Loki endpoints
 
