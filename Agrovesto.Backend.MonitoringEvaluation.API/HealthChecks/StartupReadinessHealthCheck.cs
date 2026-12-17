@@ -35,7 +35,7 @@ public sealed class StartupReadinessHealthCheck(
 
         if (state != Observability.StartupTracker.State.Ready)
         {
-            return Task.FromResult(HealthCheckResult.Degraded("Startup in progress.", data: data));
+            return Task.FromResult(HealthCheckResult.Unhealthy("Startup is not complete.", data: data));
         }
 
         return Task.FromResult(HealthCheckResult.Healthy("Startup complete.", data));
