@@ -35,8 +35,8 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
     {
         Task<IEnumerable<MandEActivityTypeModel>> GetActivityTypesAsync(string userId, ListQueryParams query)
         ;
-        Task<IEnumerable<SubMandEActivityModel>> GetSubActivitiesAsync(long activityTypeId);
-        Task<IEnumerable<TrackableMandEFieldModel>> GetFieldsAsync(long subActivityId);
+        Task<IEnumerable<SubMandEActivityModel>> GetSubActivitiesAsync(long activityTypeId, ListQueryParams query);
+        Task<IEnumerable<TrackableMandEFieldModel>> GetFieldsAsync(long subActivityId, ListQueryParams query);
         Task<long> SubmitEntryAsync(SubmitFarmerActivityEntryModel dto, BusinessRegistrationArgs args);
         Task<List<MandEActivityLogModel>> GetMandELogsAsync(ListQueryParams args);
         Task<List<MandEActivityLogModel>> GetMandELogsAsync(long subActivityId, ListQueryParams args);
@@ -49,15 +49,15 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         Task<long> CreateDataSetFieldAsync(
             //long datasetId, 
             CreateMandEFieldDto dto, ListQueryParams args);
-        Task<IEnumerable<MandEFieldDto>> GetDataSetFieldsAsync(long datasetId);
+        Task<IEnumerable<MandEFieldDto>> GetDataSetFieldsAsync(long datasetId, ListQueryParams query);
         Task<long> CreateDataSetRecordAsync(long datasetId, CreateMandERecordDto dto, ListQueryParams args);
         Task<IEnumerable<MandERecordDto>> GetDataSetRecordsAsync(long datasetId, ListQueryParams args);
         Task<BulkUploadResultDto> BulkDataSetFieldUploadAsync(long datasetId, IFormFile file, ListQueryParams args);
         Task<IEnumerable<ChartDataPoint>> AggregateAsync(
         MandEChartDefinition chart,
         IEnumerable<MandERecord> records);
-        Task<long> CreateChartAsync(long datasetId, CreateMandEChartDto dto);
-        Task<IEnumerable<MandEChartDefinition>> GetChartsAsync(long datasetId);
+        Task<long> CreateChartAsync(long datasetId, CreateMandEChartDto dto, ListQueryParams query);
+        Task<IEnumerable<MandEChartDefinition>> GetChartsAsync(long datasetId, ListQueryParams query);
         // Task EnsureRoleAsync(long datasetId, string userId, string requiredRole);
         Task<DatasetOverviewDto> GetDatasetOverviewAsync(ListQueryParams query);
         Task UpdateDataSetRecordAsync(long recordId, UpdateMandERecordDto dto, ListQueryParams args);
@@ -403,13 +403,29 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 throw new NotFoundException("No Record Found");
             }
             }
-        public async Task<IEnumerable<SubMandEActivityModel>> GetSubActivitiesAsync(long activityTypeId) =>
-            (await _catalog.GetSubActivitiesByTypeAsync(activityTypeId))
-            .Select(s => new SubMandEActivityModel(s.Id, s.MandEActivityTypeId, s.Name, s.Description, s.BelongToBusinessCode, s.OrganizationCode));
-
-        public async Task<IEnumerable<TrackableMandEFieldModel>> GetFieldsAsync(long subActivityId)
+        public async Task<IEnumerable<SubMandEActivityModel>> GetSubActivitiesAsync(long activityTypeId, ListQueryParams query)
         {
-            var fields = await _catalog.GetFieldsAsync(subActivityId);
+            await EnsureBusinessAccessAsync(query);
+            var allowedTypes = await _catalog.GetActivityTypesAsync(query.businessCode!, query);
+            if (allowedTypes is null || !allowedTypes.Any(x => x.Id == activityTypeId))
+                throw new UnauthorizedAccessException("The activity type is outside the authenticated business/organization scope.");
+
+            var subActivities = await _catalog.GetSubActivitiesByTypeAsync(
+                activityTypeId, query.businessCode!, query.organizationCode);
+            return subActivities.Select(s =>
+                new SubMandEActivityModel(s.Id, s.MandEActivityTypeId, s.Name, s.Description,
+                    s.BelongToBusinessCode, s.OrganizationCode));
+        }
+
+        public async Task<IEnumerable<TrackableMandEFieldModel>> GetFieldsAsync(long subActivityId, ListQueryParams query)
+        {
+            await EnsureBusinessAccessAsync(query);
+            var subActivity = (await _catalog.GetSubActivitiesAsync(
+                subActivityId, query.businessCode!, query.organizationCode)).FirstOrDefault();
+            if (subActivity is null)
+                throw new UnauthorizedAccessException("The sub-activity is outside the authenticated business/organization scope.");
+
+            var fields = await _catalog.GetFieldsAsync(subActivityId, query.businessCode!, query.organizationCode);
             return fields.Select(f => new TrackableMandEFieldModel(
                 f.Id, f.MandESubActivityId, f.Label, f.Key, f.Type, f.IsRequired,
                 string.IsNullOrWhiteSpace(f.OptionsJson) ? null :
@@ -421,6 +437,12 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<long> SubmitEntryAsync(SubmitFarmerActivityEntryModel dto, BusinessRegistrationArgs args)
         {
+            await EnsureBusinessAccessAsync(new ListQueryParams
+            {
+                UserId = args.UserId,
+                businessCode = args.businessCode,
+                organizationCode = args.organizationCode
+            });
             try
             {
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
@@ -680,8 +702,9 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         }
 
-        public async Task<IEnumerable<MandEFieldDto>> GetDataSetFieldsAsync(long datasetId)
+        public async Task<IEnumerable<MandEFieldDto>> GetDataSetFieldsAsync(long datasetId, ListQueryParams query)
         {
+            await RequireDatasetAccessAsync(query, datasetId);
             var fields = await _mandEServiceRepository.GetFieldByDatasetAsync(datasetId);
 
             var datasetNames = (await _mandEServiceRepository.GetDataSetAsync(new ListQueryParams
@@ -1030,8 +1053,9 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             });
         }
 
-        public async Task<long> CreateChartAsync(long datasetId, CreateMandEChartDto dto)
+        public async Task<long> CreateChartAsync(long datasetId, CreateMandEChartDto dto, ListQueryParams query)
         {
+            await RequireDatasetAccessAsync(query, datasetId);
             var chart = new MandEChartDefinition
             {
                 MandEDatasetId = datasetId,
@@ -1046,8 +1070,9 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             return chart.Id;
         }
 
-        public async Task<IEnumerable<MandEChartDefinition>> GetChartsAsync(long datasetId)
+        public async Task<IEnumerable<MandEChartDefinition>> GetChartsAsync(long datasetId, ListQueryParams query)
         {
+            await RequireDatasetAccessAsync(query, datasetId);
             return await _mandEServiceRepository.GetChartByDatasetAsync(datasetId);
         }
         public async Task<BulkUploadResultDto> BulkDataSetFieldUploadAsync(
