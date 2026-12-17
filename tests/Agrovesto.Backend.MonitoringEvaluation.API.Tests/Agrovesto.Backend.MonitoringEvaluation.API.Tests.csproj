@@ -31,7 +31,7 @@
 
     <PackageReference Include="Moq" Version="4.20.72" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.1" />
 
     <!-- Configuration / Options / DI for MergeSecrets, ConfigurationRoot,
          BuildServiceProvider and IServiceScopeFactory. These are used directly by the
@@ -39,11 +39,11 @@
          Versions sit at the top of the 8.0 band: Logging.Abstractions in particular
          must be 8.0.3, because VaultSharp.Extensions.Configuration (reached through the
          shared API project) requires at least that and anything lower is NU1605. -->
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
 
     <!-- MandEManagerHarness builds a throwaway DataContext. The in-memory provider is a
          separate package the API project does not reference, and it must match the
