@@ -94,7 +94,7 @@ class VaultPreflightTests(unittest.TestCase):
         }
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
-            FakeResponse({"data": {"data": {"Jwt": {"Key": "not-read-by-test"}}}}),
+            FakeResponse({"data": {"data": {"Jwt": {"Key": "key", "Issuer": "issuer", "Audience": "audience"}, "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"}}}}),
         ]
         requests = []
 
