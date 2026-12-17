@@ -64,7 +64,20 @@ internal sealed class FakeMandEServiceRepository : IMandEServiceRepository
     }
 
     public Task<IEnumerable<MandEDataset>> GetDataSetAsync(ListQueryParams query)
-        => Task.FromResult<IEnumerable<MandEDataset>>(Datasets.ToList());
+    {
+        var datasets = Datasets.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(query.businessCode))
+            datasets = datasets.Where(dataset => dataset.BelongToBusinessCode == query.businessCode);
+
+        if (!string.IsNullOrWhiteSpace(query.organizationCode))
+            datasets = datasets.Where(dataset => dataset.OrganizationCode == query.organizationCode);
+
+        if (query.Id > 0)
+            datasets = datasets.Where(dataset => dataset.Id == query.Id);
+
+        return Task.FromResult<IEnumerable<MandEDataset>>(datasets.ToList());
+    }
 
     public Task<IEnumerable<MandEDataFieldDefinition>> AddBulkFieldDefinitionAsync(
         IEnumerable<MandEDataFieldDefinition> fields)
@@ -126,11 +139,19 @@ internal sealed class FakeMandECatalogRepository : IMandERepositories
     public Task<List<MandEActivityType>> GetActivityTypesAsync(string businessCode, ListQueryParams query)
         => Task.FromResult(ActivityTypes.Where(type => type.BelongToBusinessCode == businessCode).ToList());
 
-    public Task<List<MandESubActivity>> GetSubActivitiesByTypeAsync(long activityTypeId)
-        => Task.FromResult(SubActivities.Where(sub => sub.MandEActivityTypeId == activityTypeId).ToList());
+    public Task<List<MandESubActivity>> GetSubActivitiesByTypeAsync(
+        long activityTypeId, string businessCode, string? organizationCode)
+        => Task.FromResult(SubActivities.Where(sub =>
+            sub.MandEActivityTypeId == activityTypeId &&
+            sub.BelongToBusinessCode == businessCode &&
+            (string.IsNullOrWhiteSpace(organizationCode) || sub.OrganizationCode == organizationCode)).ToList());
 
-    public Task<List<MandEFieldDefinition>> GetFieldsAsync(long subActivityId)
-        => Task.FromResult(FieldDefinitions.Where(field => field.MandESubActivityId == subActivityId).ToList());
+    public Task<List<MandEFieldDefinition>> GetFieldsAsync(
+        long subActivityId, string businessCode, string? organizationCode)
+        => Task.FromResult(FieldDefinitions.Where(field =>
+            field.MandESubActivityId == subActivityId &&
+            field.BelongToBusinessCode == businessCode &&
+            (string.IsNullOrWhiteSpace(organizationCode) || field.OrganizationCode == organizationCode)).ToList());
 
     public Task CreateActivityTypes(MandEActivityType entry)
     {
@@ -166,8 +187,12 @@ internal sealed class FakeMandECatalogRepository : IMandERepositories
         return Task.FromResult<IEnumerable<MandEFieldDefinition>>(list);
     }
 
-    public Task<List<MandESubActivity>> GetSubActivitiesAsync(long subactivityId)
-        => Task.FromResult(SubActivities.Where(sub => sub.Id == subactivityId).ToList());
+    public Task<List<MandESubActivity>> GetSubActivitiesAsync(
+        long subactivityId, string businessCode, string? organizationCode)
+        => Task.FromResult(SubActivities.Where(sub =>
+            sub.Id == subactivityId &&
+            sub.BelongToBusinessCode == businessCode &&
+            (string.IsNullOrWhiteSpace(organizationCode) || sub.OrganizationCode == organizationCode)).ToList());
 }
 
 internal sealed class FakeActivityEntryRepository : IActivityEntryRepository
