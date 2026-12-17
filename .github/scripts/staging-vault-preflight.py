@@ -68,8 +68,12 @@ def decode_app_role_credential(values: dict[str, str], name: str) -> str:
 
 def _read_json(request: Request, opener=urlopen) -> tuple[int, dict]:
     with opener(request, timeout=10) as response:
-        status = getattr(response, "status", response.getcode())
+        status = getattr(response, "status", None)
+        if status is None:
+            status = response.getcode()
         payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise VaultPreflightError("Vault returned a response that was not a JSON object.")
     return status, payload
 
 
