@@ -46,7 +46,7 @@ public static class HealthCheckEndpoint
                 started_at = StartupTracker.StartedAt.ToString("O"),
                 ready_at = StartupTracker.ReadyAt?.ToString("O"),
                 duration_ms = Math.Round(StartupTracker.StartupDuration.TotalMilliseconds, 1),
-                last_error = StartupTracker.LastError
+                last_error = StartupTracker.LastError is null ? null : "Startup failed; inspect application logs."
             },
             checks = report.Entries.Select(entry => new
             {
