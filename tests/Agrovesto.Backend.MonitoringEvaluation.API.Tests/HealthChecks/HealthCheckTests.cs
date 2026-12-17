@@ -138,7 +138,7 @@ public sealed class HealthCheckTests
     public async Task Startup_DegradedWhileBooting_HealthyWhenReady()
     {
         StartupTracker.Reset();
-        var check = new StartupReadinessHealthCheck(OptionsOf(new ProbeOptions()));
+        var check = new StartupReadinessHealthCheck();
 
         var whileBooting = await check.CheckHealthAsync(Context("startup"));
         Assert.Equal(HealthStatus.Unhealthy, whileBooting.Status);
@@ -156,7 +156,7 @@ public sealed class HealthCheckTests
         StartupTracker.Reset();
         StartupTracker.MarkFailed("vault unavailable", new InvalidOperationException("sealed"));
 
-        var check = new StartupReadinessHealthCheck(OptionsOf(new ProbeOptions()));
+        var check = new StartupReadinessHealthCheck();
         var result = await check.CheckHealthAsync(Context("startup"));
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
