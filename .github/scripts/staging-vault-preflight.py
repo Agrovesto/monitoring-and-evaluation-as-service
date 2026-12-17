@@ -145,7 +145,7 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
     secret_data = secret_payload.get("data", {}).get("data")
     if not isinstance(secret_data, dict):
         raise VaultPreflightError(
-            f"Vault returned no KV v2 data at kv/{mount}/{secret_path}."
+            f"Vault returned no KV v2 data at {mount}/{secret_path}."
         )
 
     # These values are mandatory for JWT validation. Support both nested
@@ -171,7 +171,7 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
 
     if missing_keys:
         raise VaultPreflightError(
-            f"Vault KV secret at kv/{mount}/{secret_path} is missing "
+            f"Vault KV secret at {mount}/{secret_path} is missing "
             "required non-empty configuration keys: " + ", ".join(missing_keys) + "."
         )
 
