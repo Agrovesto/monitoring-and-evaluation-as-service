@@ -107,6 +107,7 @@ Expected secret shape (KV v2, mount `kv`):
     "DefaultConnection": "Server=...;Database=...;"
   },
   "Jwt": { "Key": "...", "Issuer": "...", "Audience": "..." },
+  "Outbox": { "TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval" },
   "AWS": { "Region": "eu-west-1", "BucketName": "...", },   // no static keys — use the instance role
   "OpenTelemetry": { "Endpoint": "http://otel-collector:4317" },
   "CorsOrigins": "https://app.agrovesto.com,https://admin.agrovesto.com"
@@ -116,7 +117,7 @@ Expected secret shape (KV v2, mount `kv`):
 Connection strings are flattened to `ConnectionStrings:DefaultConnection`; JWT keys to
 `Jwt:Key`; nested objects are supported to arbitrary depth.
 
-`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection`) is asserted after
+`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn`) is asserted after
 the load — if a key is missing the service fails fast in staging/prod instead of booting broken.
 
 A single read happens during startup; the last outcome is reported by the `vault-secrets` probe
