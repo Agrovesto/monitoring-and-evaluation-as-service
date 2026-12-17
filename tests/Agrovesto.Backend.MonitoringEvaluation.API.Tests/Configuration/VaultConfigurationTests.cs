@@ -41,7 +41,7 @@ public sealed class VaultConfigurationTests
             RoleId = "cm9sZS1pZA==",
             SecretId = "c2VjcmV0LWlk",
             MountPoint = "kv",
-            SecretPath = "moneval/staging/appsettingss",
+            SecretPath = "moneval/staging/appsettings",
             KvVersion = 2,
             FailOnError = true,
             HealthCacheSeconds = 45,
@@ -191,9 +191,9 @@ public sealed class VaultConfigurationTests
     }
 
     [Theory]
-    [InlineData("moneval/staging/appsetting", "moneval/staging/appsetting")]
-    [InlineData("/moneval/dev/appsettings", "moneval/dev/appsetting")]
-    [InlineData("kv/moneval/prod/appsettings", "moneval/prod/appsetting")]
+    [InlineData("moneval/staging/appsettings", "moneval/staging/appsettings")]
+    [InlineData("/moneval/dev/appsetting", "moneval/dev/appsetting")]
+    [InlineData("kv/moneval/prod/appsettings", "moneval/prod/appsettings")]
     public void SecretPath_NeverDoubleMountsTheMountPoint(string configured, string expected)
     {
         // Mirrors the normalisation in VaultConfigurationExtensions.ReadSecretAsync.
