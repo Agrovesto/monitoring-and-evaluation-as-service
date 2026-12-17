@@ -56,8 +56,10 @@ public sealed class MandEFieldManagerTests
     {
         var harness = new MandEManagerHarness();
         SeedDataset(harness);
+        var query = MandEManagerHarness.Query();
+        query.Id = 1;
 
-        await harness.Manager.CreateDataSetFieldAsync(Dto(order: 0), MandEManagerHarness.Query());
+        await harness.Manager.CreateDataSetFieldAsync(Dto(order: 0), query);
 
         Assert.Equal(1, harness.Repository.Fields.Single().Order);
     }
@@ -169,8 +171,10 @@ public sealed class MandEFieldManagerTests
         var harness = new MandEManagerHarness();
 
         SeedDataset(harness);
+        var query = MandEManagerHarness.Query();
+        query.Id = 1;
         await harness.Manager.CreateDataSetFieldAsync(
-            Dto(type: "select", options: ["Low", "Medium", "High"]), MandEManagerHarness.Query());
+            Dto(type: "select", options: ["Low", "Medium", "High"]), query);
 
         Assert.Equal(3, harness.Repository.Fields.Single().Options!.Length);
     }
