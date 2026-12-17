@@ -38,7 +38,7 @@ public sealed class HealthCheckTests
         var result = await DbCheck().CheckHealthAsync(Context("database"));
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Contains("unreachable", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("failed", result.Description, StringComparison.OrdinalIgnoreCase);
     }
 
     // ---- Vault -----------------------------------------------------------------------
