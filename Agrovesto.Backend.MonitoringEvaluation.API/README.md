@@ -111,7 +111,7 @@ Expected secret shape (KV v2, mount `kv`):
 Connection strings are flattened to `ConnectionStrings:DefaultConnection`; JWT keys to
 `Jwt:Key`; nested objects are supported to arbitrary depth.
 
-`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn`) is asserted after the load. A missing signing key, issuer, audience, database connection or SNS outbox topic prevents startup.
+`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn;DataProtection:KeyRingPath`) is asserted before the host starts. A missing signing key, issuer, audience, database connection, SNS outbox topic or persistent Data Protection key-ring path prevents startup.
 
 A single read happens during startup; the last outcome is reported by the `vault-secrets` probe
 and cached for `Vault:HealthCacheSeconds` so probes never hammer Vault.
@@ -291,3 +291,13 @@ attribute. Locally they fall back to the assembly version and `unknown`.
   silently (logged once at startup).
 - Staging runs blue (:5015) and green (:5016) on the same EC2 instance behind nginx; prod runs
   them as two ECS target groups behind one ALB listener. See [`.github/ecs/README.md`](../.github/ecs/README.md).
+
+## Data Protection key persistence
+
+ASP.NET Core Identity token providers rely on the Data Protection key ring. The configured
+`DataProtection:KeyRingPath` must be a writable, persistent directory shared by every live
+Moneval instance. Staging mounts the same EC2 host directory into blue and green containers.
+Production mounts an encrypted EFS access point into each ECS task. Do not use container-local
+storage or allow the service to start without this shared path, or Identity tokens may stop
+validating after a slot switch, task replacement or a request routed to another replica.
+
