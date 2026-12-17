@@ -148,18 +148,31 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
             f"Vault returned no KV v2 data at kv/{mount}/{secret_path}."
         )
 
-    # The host cannot start without this signing key. Accept either a nested
-    # {"Jwt": {"Key": "..."}} object or a flattened {"Jwt:Key": "..."} field.
-    jwt_key = secret_data.get("Jwt:Key")
-    if jwt_key is None:
-        jwt_section = secret_data.get("Jwt")
-        if isinstance(jwt_section, dict):
-            jwt_key = jwt_section.get("Key")
+    # These values are mandatory for JWT validation. Support both nested
+    # {"Jwt": {"Key": "...", "Issuer": "...", "Audience": "..."}} and flattened
+    # {"Jwt:Key": "..."} KV payloads.
+    def secret_value(configuration_key: str):
+        flattened = secret_data.get(configuration_key)
+        if flattened is not None:
+            return flattened
 
-    if not isinstance(jwt_key, str) or not jwt_key.strip():
+        current = secret_data
+        for component in configuration_key.split(":"):
+            if not isinstance(current, dict):
+                return None
+            current = current.get(component)
+        return current
+
+    required_keys = ("Jwt:Key", "Jwt:Issuer", "Jwt:Audience")
+    missing_keys = [
+        key for key in required_keys
+        if not isinstance(secret_value(key), str) or not secret_value(key).strip()
+    ]
+
+    if missing_keys:
         raise VaultPreflightError(
             f"Vault KV secret at kv/{mount}/{secret_path} is missing "
-            "the required non-empty configuration key Jwt:Key."
+            "required non-empty configuration keys: " + ", ".join(missing_keys) + "."
         )
 
 
