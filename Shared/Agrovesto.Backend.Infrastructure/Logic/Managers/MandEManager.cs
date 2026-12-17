@@ -65,7 +65,6 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
     public class MandEActivityManager : IMandEActivityManager
     {
-            await EnsureBusinessAccessAsync(args);
         // The service's activity source and instruments live in one place,
         // MonevalMeters. A second Meter with the same name published duplicate
         // instruments under the same names, so consumers saw each series twice.
@@ -498,6 +497,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<List<MandEActivityLogModel>> GetMandELogsAsync(long subActivityId, ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             var logs = await _entries.GetMandELogsAsync(subActivityId,args);
             return logs.Select(l => new MandEActivityLogModel
             {
@@ -622,6 +622,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             //long datasetId, 
             CreateMandEFieldDto dto, ListQueryParams args)
         {
+            await RequireDatasetAccessAsync(args, args.Id);
              if (dto.IsComputed && string.IsNullOrWhiteSpace(dto.Formula))
                 throw new InvalidOperationException("Computed field must have a formula.");
 
@@ -718,6 +719,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
      CreateMandERecordDto dto,
      ListQueryParams args)
         {
+            await RequireDatasetAccessAsync(args, datasetId);
             try
             {
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
@@ -840,6 +842,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             UpdateMandERecordDto dto, // similar to CreateMandERecordDto but optional fields
             ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             try
             {
                 args.Id = recordId;
@@ -1008,6 +1011,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<IEnumerable<MandERecordDto>> GetDataSetRecordsAsync(long datasetId, ListQueryParams args)
         {
+            await RequireDatasetAccessAsync(args, datasetId);
             var records = await _mandEServiceRepository.GetRecordByDatasetAsync(datasetId, args);
 
             return records.Select(r =>
@@ -1051,6 +1055,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
     IFormFile file,
     ListQueryParams args)
         {
+            await RequireDatasetAccessAsync(args, datasetId);
             var result = new BulkUploadResultDto();
             var fields = (await _mandEServiceRepository.GetFieldByDatasetAsync(datasetId)).ToList();
 
@@ -1119,6 +1124,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         //}
         public async Task<DatasetOverviewDto> GetDatasetOverviewAsync(ListQueryParams query)
         {
+            await RequireDatasetAccessAsync(query, query.Id);
             var fieldCount = await _mandEServiceRepository.GetFieldCountAsync(query.Id);
             var recordCount = await _mandEServiceRepository.GetRecordCountAsync(query.Id);
             //var validations = await _repo.GetFieldValidationsAsync(datasetId);
