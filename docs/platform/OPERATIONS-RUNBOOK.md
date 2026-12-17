@@ -6,7 +6,7 @@ This runbook applies to M&E, Wallet, Onboarding and Input. Keep environment-spec
 
 | Variable | Purpose | Rule |
 |---|---|---|
-| OTEL_SERVICE_NAME | Logical service identity | Set to moneval, wallet, onboarding or input |
+| OTEL_SERVICE_NAME | Logical service identity | Set to moneval-api, wallet-api, onboarding-api or input-api |
 | OTEL_EXPORTER_OTLP_ENDPOINT | Alloy/Collector OTLP endpoint | Inject per environment; do not hardcode |
 | OTEL_EXPORTER_OTLP_PROTOCOL | Transport | http/protobuf by default; grpc only when explicitly configured |
 | OTEL_EXPORTER_OTLP_HEADERS | Collector auth/tenant headers | Secret-store injection only |
