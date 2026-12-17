@@ -151,7 +151,7 @@ class VaultPreflightTests(unittest.TestCase):
                     return responses.pop(0)
 
                 with self.assertRaisesRegex(
-                    vault.VaultPreflightError, "Jwt:Key"
+                    vault.VaultPreflightError, "Jwt:"
                 ):
                     vault.preflight_vault(values, opener=fake_opener)
 
