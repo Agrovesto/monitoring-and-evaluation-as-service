@@ -22,6 +22,9 @@ public sealed class RedactionTests
     [InlineData("Jwt")]
     [InlineData("bvn")]
     [InlineData("NIN")]
+    [InlineData("PinCode")]
+    [InlineData("TransactionPin")]
+    [InlineData("AccountPin")]
     public void SensitiveKeys_AreRecognised(string key)
     {
         Assert.True(RedactingDestructuringPolicy.IsSensitiveKey(key));
@@ -33,6 +36,8 @@ public sealed class RedactionTests
     [InlineData("Elapsed")]
     [InlineData("ServiceVersion")]
     [InlineData("MachineName")]
+    [InlineData("ShippingAddress")]
+    [InlineData("ShoppingCart")]
     public void OrdinaryKeys_AreNotRedacted(string key)
     {
         Assert.False(RedactingDestructuringPolicy.IsSensitiveKey(key));
