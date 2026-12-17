@@ -1,4 +1,7 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.CommandLine;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Memory;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
@@ -10,31 +13,25 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 public static class SecretConfigurationExtensions
 {
     /// <summary>
-    /// Merges flattened secret values into <paramref name="configuration"/>. Existing keys are
-    /// never overwritten: local overrides stay authoritative.
+    /// Adds flattened Vault values after appsettings/user-secrets but before environment
+    /// variables and command-line values. This preserves the intended precedence:
+    /// explicit runtime overrides win, Vault wins over JSON defaults and empty placeholders.
     /// </summary>
     /// <remarks>
-    /// Takes ConfigurationManager specifically because merging has to mutate the live
-    /// configuration the host is using: ConfigurationManager is both the built
-    /// configuration and an IConfigurationBuilder, so AddInMemoryCollection appends to
-    /// the same instance. Rebuilding an IConfigurationRoot instead would hand back a new
-    /// object that the caller never sees, and Vault secrets would silently never apply.
+    /// ConfigurationManager rebuilds its providers when a source is inserted. Inserting
+    /// rather than appending is important: appsettings commonly contains empty values such
+    /// as OpenTelemetry:Endpoint and CorsOrigins which Vault must be allowed to populate.
     /// </remarks>
     public static void MergeSecrets(this ConfigurationManager configuration,
         IEnumerable<KeyValuePair<string, string?>> secrets)
     {
-        var overlay = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(secrets);
 
+        var overlay = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in secrets)
         {
-            if (string.IsNullOrWhiteSpace(key))
-            {
-                continue;
-            }
-
-            // IConfiguration has no HasKey member; probing the value gives the same
-            // answer (a present-but-empty secret still wins over the base config).
-            if (configuration[key] is null)
+            if (!string.IsNullOrWhiteSpace(key))
             {
                 overlay[key] = value;
             }
@@ -45,7 +42,24 @@ public static class SecretConfigurationExtensions
             return;
         }
 
-        configuration.AddInMemoryCollection(overlay);
+        // The default WebApplication configuration order puts appsettings and user-secrets
+        // before environment variables and command-line values. Insert Vault immediately
+        // before the first of those explicit override providers.
+        var insertionIndex = configuration.Sources.Count;
+        for (var index = 0; index < configuration.Sources.Count; index++)
+        {
+            if (configuration.Sources[index] is EnvironmentVariablesConfigurationSource
+                or CommandLineConfigurationSource)
+            {
+                insertionIndex = index;
+                break;
+            }
+        }
+
+        configuration.Sources.Insert(insertionIndex, new MemoryConfigurationSource
+        {
+            InitialData = overlay
+        });
     }
 
     /// <summary>Returns the first non-empty value for any of the supplied keys.</summary>
