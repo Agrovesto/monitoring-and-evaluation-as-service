@@ -205,7 +205,7 @@ public static class MonevalHost
                 Version = ServiceVersion,
                 Description =
                     "Monitoring & Evaluation datasets, records, formulas and charts. " +
-                    "Probes: /api/v2/m-and-e/health/live, /ready, /startup, /uptime, /status, /metrics."
+                    "Probes: /api/v2/m-and-e/health/live, /ready, /startup, /uptime, /status. Telemetry is exported via OTLP."
             });
 
             var xmlFile = $"{typeof(MonevalHost).Assembly.GetName().Name}.xml";
