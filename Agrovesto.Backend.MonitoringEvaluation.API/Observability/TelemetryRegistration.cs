@@ -37,7 +37,7 @@ public sealed class TelemetryOptions
     /// <summary>Extra meters beyond the defaults.</summary>
     public string[] AdditionalMeters { get; set; } = [];
 
-    /// <summary>Seconds between metric pushes to the collector.</summary>
+    /// <summary>Milliseconds between metric exports to the collector.</summary>
     public int MetricExportIntervalMilliseconds { get; set; } = 60_000;
 
     public int MetricExportTimeoutMilliseconds { get; set; } = 30_000;
@@ -86,10 +86,12 @@ internal static class TelemetryRegistration
         }
 
         var sampler = BuildSampler(options, configuration, environment);
-        var exporterSettings = ResolveExporterSettings(configuration, options);
-        var protocol = exporterSettings.Protocol;
-        var endpoint = exporterSettings.Endpoint;
-        var headers = exporterSettings.Headers;
+        var traceExporterSettings = ResolveExporterSettings(configuration, options, "TRACES");
+        var metricExporterSettings = ResolveExporterSettings(configuration, options, "METRICS");
+        var metricExportInterval = PositiveIntOrDefault(
+            configuration["OTEL_METRIC_EXPORT_INTERVAL"], options.MetricExportIntervalMilliseconds);
+        var metricExportTimeout = PositiveIntOrDefault(
+            configuration["OTEL_METRIC_EXPORT_TIMEOUT"], options.MetricExportTimeoutMilliseconds);
         var console = options.ConsoleExporter;
 
         var otel = services.AddOpenTelemetry()
@@ -131,7 +133,8 @@ internal static class TelemetryRegistration
 
                 tracing.AddOtlpExporter(exporter =>
                 {
-                    ConfigureExporter(exporter, endpoint, protocol, headers);
+                    ConfigureExporter(exporter, traceExporterSettings.Endpoint,
+                        traceExporterSettings.Protocol, traceExporterSettings.Headers);
                 });
 
                 if (console)
@@ -160,10 +163,14 @@ internal static class TelemetryRegistration
                     metrics.AddMeter(meter);
                 }
 
-                metrics.AddOtlpExporter(exporter =>
+                metrics.AddOtlpExporter((exporter, readerOptions) =>
                 {
-                    ConfigureExporter(exporter, endpoint, protocol, headers);
-                    exporter.ExportProcessorType = ExportProcessorType.Batch;
+                    ConfigureExporter(exporter, metricExporterSettings.Endpoint,
+                        metricExporterSettings.Protocol, metricExporterSettings.Headers);
+                    readerOptions.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds =
+                        metricExportInterval;
+                    readerOptions.PeriodicExportingMetricReaderOptions.ExportTimeoutMilliseconds =
+                        metricExportTimeout;
                 });
 
                 if (console)
@@ -177,19 +184,27 @@ internal static class TelemetryRegistration
     }
 
     internal static (string? Endpoint, OtlpExportProtocol Protocol, string? Headers)
-        ResolveExporterSettings(IConfiguration configuration, TelemetryOptions options)
+        ResolveExporterSettings(IConfiguration configuration, TelemetryOptions options,
+            string? signal = null)
     {
-        // Standard OpenTelemetry environment variables take precedence over service-specific
-        // appsettings so ECS/EC2 runtime settings are honoured consistently.
+        // Per-signal OTLP variables override the global OTLP variables, which override
+        // service-specific appsettings. This follows the OpenTelemetry environment contract.
+        var signalPrefix = string.IsNullOrWhiteSpace(signal)
+            ? "OTEL_EXPORTER_OTLP_"
+            : $"OTEL_EXPORTER_OTLP_{signal.ToUpperInvariant()}_";
+
         var endpoint = FirstNonEmpty(
+            configuration[signalPrefix + "ENDPOINT"],
             configuration["OTEL_EXPORTER_OTLP_ENDPOINT"],
             options.Endpoint);
 
         var protocolValue = FirstNonEmpty(
+            configuration[signalPrefix + "PROTOCOL"],
             configuration["OTEL_EXPORTER_OTLP_PROTOCOL"],
             options.Protocol.ToString());
 
         var headers = FirstNonEmpty(
+            configuration[signalPrefix + "HEADERS"],
             configuration["OTEL_EXPORTER_OTLP_HEADERS"],
             options.Headers);
 
@@ -206,6 +221,12 @@ internal static class TelemetryRegistration
 
     private static string? FirstNonEmpty(params string?[] values)
         => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
+    private static int PositiveIntOrDefault(string? value, int fallback)
+        => int.TryParse(value, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var parsed) && parsed > 0
+            ? parsed
+            : Math.Max(1, fallback);
 
     private static void ConfigureExporter(OtlpExporterOptions exporter, string? endpoint,
         OtlpExportProtocol protocol, string? headers)
