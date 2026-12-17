@@ -3,7 +3,6 @@ using Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 using Agrovesto.Backend.MonitoringEvaluation.API.Hosting;
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.AspNetCore.Authorization;
-using OpenTelemetry.Metrics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
@@ -142,26 +141,6 @@ public sealed class MandEHealthController(
             dotnet_version = Environment.Version.ToString(),
             os = Environment.OSVersion.ToString()
         });
-    }
-
-    /// <summary>
-    /// Prometheus scrape endpoint. Rendered from the OTel <c>MeterProvider</c> registered
-    /// through <c>AddMonevalObservability</c> so metrics are available both via pull
-    /// (Prometheus) and push (OTLP). Returns 404 when metrics are disabled.
-    /// </summary>
-    [HttpGet("metrics")]
-    public IActionResult Metrics()
-    {
-        var meterProvider = HttpContext.RequestServices.GetService<MeterProvider>();
-        if (meterProvider is null)
-        {
-            return NotFound(new
-            {
-                message = "Metrics are disabled. Enable OpenTelemetry:Metrics:Enabled."
-            });
-        }
-
-        return Content(meterProvider.ToString(), "text/plain; version=0.0.4; charset=utf-8");
     }
 
     private async Task<HealthReport> RunAsync(
