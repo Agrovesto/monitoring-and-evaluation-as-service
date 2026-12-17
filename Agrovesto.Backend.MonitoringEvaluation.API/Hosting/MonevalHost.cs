@@ -153,6 +153,14 @@ public static class MonevalHost
                 {
                     OnTokenValidated = async context =>
                     {
+                        var tokenSubject = context.Principal?.FindFirstValue("sub")
+                            ?? context.Principal?.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier);
+                        if (string.IsNullOrWhiteSpace(tokenSubject))
+                        {
+                            context.Fail("Token missing subject claim.");
+                            return;
+                        }
+
                         var tokenId = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
                         if (string.IsNullOrEmpty(tokenId))
                         {
