@@ -60,7 +60,7 @@ for endpoint in ("/health/live", "/health/ready", "/health/uptime", "/health"):
 require("AddOpenTelemetry" in source_text, "OpenTelemetry registration is missing")
 require("AddOtlpExporter" in source_text, "OTLP exporter registration is missing")
 require("Vault" in source_text, "Vault integration/health contract is missing")
-require("service.namespace" in source_text or "OTEL_SERVICE_NAMESPACE" in source_text,
+require("service.namespace" in source_text or "OTEL_SERVICE_NAMESPACE" in source_text or 'serviceNamespace: "agrovesto"' in source_text,
         "Common service.namespace resource identity is missing")
 writer_files = [p for p in sources if p.name in ("HealthCheckEndpoints.cs", "HealthCheckResponseWriter.cs", "HealthCheckJsonResponseWriter.cs", "HealthResponseWriter.cs")]
 require(bool(writer_files), "No health response writer found")
