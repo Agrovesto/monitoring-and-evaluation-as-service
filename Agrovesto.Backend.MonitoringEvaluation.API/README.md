@@ -271,8 +271,8 @@ docker run -d --env-file /opt/moneval/green.env -e ASPNETCORE_HTTP_PORTS=5016 mo
 not expand expressions in that variable at runtime, which is why the image
 carries no port in `ASPNETCORE_URLS`.
 
-Runs as the non-root `APP_UID` supplied by the ASP.NET runtime base image (1654 on the current Jammy image). The Docker `HEALTHCHECK` probes `/health/live`; deployment separately gates traffic on `/health/ready`. The image default is port 8080 (ECS); staging overrides it with 5015 or 5016.
-Publishing, promotion and rollback are covered in [`../deploy/README.md`](../deploy/README.md).
+Runs as the non-root `APP_UID` supplied by the ASP.NET runtime base image (1654 on the current Noble image). The Docker `HEALTHCHECK` probes `/health/live`; deployment separately gates traffic on `/health/ready`. The image default is port 8080 (ECS); staging overrides it with 5015 or 5016.
+Production ECS publishing, promotion and rollback are covered in [`.github/ecs/README.md`](../.github/ecs/README.md).
 
 The Docker build injects `APP_VERSION` and `GIT_SHA` into the runtime environment; they surface in `/api/v2/m-and-e/status`,
 the `X-Service-Version` response header and the OpenTelemetry `service.version` resource
@@ -283,10 +283,11 @@ attribute. Locally they fall back to the assembly version and `unknown`.
 - The `Shared` projects are referenced as-is (this service is a carve-out). Tests and this
   host target only the M&E surface; the shared project still contains ~45 controllers that
   are filtered out at runtime by the controller allow-list.
-- Applies migrations from the **shared** migrations assembly, which includes schemas owned by
-  other services. Do not run `dotnet ef database update` against a shared database outside the
-  platform release process.
+- EF migrations are compiled into the **shared** migrations assembly, which includes schemas
+  owned by other services. Moneval does not run migrations at startup. The platform release
+  process must apply and verify approved pending migrations before the service is promoted.
+  Do not run `dotnet ef database update` from this service against the shared database.
 - The OTLP collector endpoint is required in staging/prod; without it the SDK drops telemetry
   silently (logged once at startup).
 - Staging runs blue (:5015) and green (:5016) on the same EC2 instance behind nginx; prod runs
-  them as two ECS target groups behind one ALB listener. See `deploy/README.md`.
+  them as two ECS target groups behind one ALB listener. See [`.github/ecs/README.md`](../.github/ecs/README.md).
