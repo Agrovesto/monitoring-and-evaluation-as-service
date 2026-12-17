@@ -33,7 +33,7 @@ The task definition template is `.github/ecs/task-definition.template.json`. It 
 
 ## Vault
 
-The service authenticates with AppRole using `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID` injected into the task by ECS. The KV v2 mount is `kv`; production uses:
+The service authenticates with AppRole using `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID` injected into the task by ECS. `Vault:Uri` is left blank in production appsettings so the injected `VAULT_ADDR` secret is the effective endpoint. The KV v2 mount is `kv`; production uses:
 
 ```text
 kv/moneval/prod/appsettings
