@@ -644,14 +644,9 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             //long datasetId, 
             CreateMandEFieldDto dto, ListQueryParams args)
         {
-            await RequireDatasetAccessAsync(args, args.Id);
-             if (dto.IsComputed && string.IsNullOrWhiteSpace(dto.Formula))
+            await EnsureBusinessAccessAsync(args);
+            if (dto.IsComputed && string.IsNullOrWhiteSpace(dto.Formula))
                 throw new InvalidOperationException("Computed field must have a formula.");
-
-            var existing = await _mandEServiceRepository.GetFieldByDatasetAsync(args.Id);
-                //datasetId);
-            if (existing.Any(f => f.Key.Equals(dto.Key, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException($"Field with key '{dto.Key}' already exists.");
 
             if (dto.IsComputed && dto.Type != "number")
                 throw new InvalidOperationException("Only number fields can be computed.");
@@ -662,6 +657,11 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             if (dto.Type == "reference" && dto.ReferenceDatasetId == null)
                 throw new InvalidOperationException("Reference field must select a dataset.");
 
+            await RequireDatasetAccessAsync(args, args.Id);
+            var existing = await _mandEServiceRepository.GetFieldByDatasetAsync(args.Id);
+                //datasetId);
+            if (existing.Any(f => f.Key.Equals(dto.Key, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"Field with key '{dto.Key}' already exists.");
 
             if (dto.IsComputed)
             {
@@ -710,6 +710,9 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
             var datasetNames = (await _mandEServiceRepository.GetDataSetAsync(new ListQueryParams
                                    {
                                        Id = datasetId,
+                                       businessCode = query.businessCode,
+                                       organizationCode = query.organizationCode,
+                                       UserId = query.UserId,
                                        PageNumber = 1,
                                        PageSize = 1
                                    }))
