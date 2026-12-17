@@ -185,27 +185,34 @@ internal static class ObservabilityExtensions
 
             if (options.OpenTelemetryEnabled)
             {
-                var endpoint = context.Configuration["OpenTelemetry:Endpoint"]
+                var endpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")
+                               ?? Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")
+                               ?? context.Configuration["OpenTelemetry:Endpoint"]
                                ?? context.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]
-                               ?? "http://localhost:4317";
+                               ?? "http://localhost:4318";
 
-                var protocol = string.Equals(context.Configuration["OpenTelemetry:Protocol"], "HttpProtobuf",
-                    StringComparison.OrdinalIgnoreCase)
-                    ? OtlpProtocol.HttpProtobuf
-                    : OtlpProtocol.Grpc;
-
-                configuration.WriteTo.OpenTelemetry(openTelemetry =>
+                var protocolSetting = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_PROTOCOL")
+                                      ?? context.Configuration["OTEL_EXPORTER_OTLP_PROTOCOL"]
+                                      ?? context.Configuration["OpenTelemetry:Protocol"]
+                                      ?? "http/protobuf";
+                var protocol = protocolSetting.Trim().ToLowerInvariant() switch
                 {
-                    openTelemetry.Endpoint = endpoint;
-                    openTelemetry.Protocol = protocol;
-                    openTelemetry.ResourceAttributes = new Dictionary<string, object>
+                    "http/protobuf" or "httpprotobuf" => OtlpProtocol.HttpProtobuf,
+                    "grpc" => OtlpProtocol.Grpc,
+                    _ => throw new InvalidOperationException("OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf or grpc.")
+                };
+
+                openTelemetry.ResourceAttributes = new Dictionary<string, object>
                     {
                         ["service.name"] = serviceName,
                         ["service.version"] = serviceVersion,
-                        ["deployment.environment"] = context.HostingEnvironment.EnvironmentName
+                        ["deployment.environment.name"] = context.HostingEnvironment.EnvironmentName,
+                        ["service.namespace"] = "agrovesto"
                     };
 
-                    var headers = context.Configuration["OpenTelemetry:Headers"];
+                    var headers = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_HEADERS")
+                                  ?? context.Configuration["OTEL_EXPORTER_OTLP_HEADERS"]
+                                  ?? context.Configuration["OpenTelemetry:Headers"];
                     if (!string.IsNullOrWhiteSpace(headers))
                     {
                         openTelemetry.Headers = headers
