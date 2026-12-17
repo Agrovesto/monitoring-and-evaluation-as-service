@@ -18,7 +18,7 @@ Every service registers traces, metrics and logs using OpenTelemetry and one res
 - service.namespace: agrovesto.
 - service.instance.id: runtime-generated identity, never a user/account identifier.
 
-Required instrumentation: ASP.NET Core, HttpClient, SQL client, runtime/process metrics and Redis where used. Add domain ActivitySource/Meter instruments. Export all three signals through OTLP using standard OTEL_EXPORTER_OTLP_* variables. Default protocol is HTTP/protobuf; endpoint and auth headers are injected per environment, never hardcoded. Use parent-based ratio sampling, configurable per environment.
+Required instrumentation: ASP.NET Core, HttpClient, SQL client, runtime/process metrics and Redis where used. Add domain ActivitySource/Meter instruments. Export traces and metrics through OTLP using standard OTEL_EXPORTER_OTLP_* variables. Default protocol is HTTP/protobuf; endpoint and auth headers are injected per environment, never hardcoded. Use parent-based ratio sampling, configurable per environment. Logs must retain trace_id/span_id so Loki entries can be correlated with Tempo/Jaeger traces.
 
 Logs are structured JSON to stdout with timestamp, level, message template, exception, service identity, environment, trace_id and span_id. Apply a shared allowlist/redaction policy. Never log passwords, Vault tokens, AppRole SecretIDs, connection strings, OTPs, JWTs, authorization headers, request/response bodies, bank/account identifiers or raw PII. Never use high-cardinality metric labels such as user IDs, transaction references, phone numbers or account numbers.
 
