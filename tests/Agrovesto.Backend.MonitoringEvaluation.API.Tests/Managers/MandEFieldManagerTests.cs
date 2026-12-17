@@ -138,6 +138,7 @@ public sealed class MandEFieldManagerTests
     public async Task CreateDataSetFieldAsync_AcceptsValidComputedFormula()
     {
         var harness = new MandEManagerHarness();
+        SeedDataset(harness);
         harness.Repository.SeedField(MandEManagerHarness.Field("price", datasetId: 1));
         harness.Repository.SeedField(MandEManagerHarness.Field("qty", datasetId: 1));
         var query = MandEManagerHarness.Query();
