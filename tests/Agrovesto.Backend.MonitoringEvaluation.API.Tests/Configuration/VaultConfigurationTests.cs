@@ -77,12 +77,8 @@ public sealed class VaultConfigurationTests
             SecretId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("secret"))
         };
 
-        var exception = Assert.Throws<VaultConfigurationException>(() =>
-        {
-            if (options.KvVersion != 2)
-                throw new VaultConfigurationException(
-                    "Moneval requires a Vault KV v2 mount (Vault:KvVersion must be 2).");
-        });
+        var exception = Assert.Throws<VaultConfigurationException>(
+            options.EnsureSupportedKvVersion);
 
         Assert.Contains("KV v2", exception.Message);
     }
