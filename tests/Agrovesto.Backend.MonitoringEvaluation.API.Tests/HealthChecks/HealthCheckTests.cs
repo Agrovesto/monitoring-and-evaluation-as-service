@@ -39,7 +39,8 @@ public sealed class HealthCheckTests
         var result = await DbCheck().CheckHealthAsync(Context("database"));
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Contains("unreachable", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("probe failed", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("No service for type", result.Description, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -88,6 +89,23 @@ public sealed class HealthCheckTests
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
         Assert.Contains("never", result.Description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Vault_HealthResponseDoesNotExposeLastExceptionMessage()
+    {
+        OptionsTracker.Reset();
+        var options = ConfiguredVault();
+        OptionsTracker.Update(options, success: false, TimeSpan.FromMilliseconds(5), 0,
+            new InvalidOperationException("sensitive-vault-host-or-response-detail"));
+
+        var check = new VaultSecretAvailabilityHealthCheck(OptionsOf(options), TestConfiguration.Empty());
+        var result = await check.CheckHealthAsync(Context("vault"));
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Contains("inspect application logs", Assert.IsType<string>(result.Data["last_error"]));
+        Assert.DoesNotContain("sensitive-vault-host-or-response-detail", result.Description);
+        Assert.DoesNotContain("sensitive-vault-host-or-response-detail", result.Data["last_error"] as string);
     }
 
     [Fact]
@@ -165,7 +183,9 @@ public sealed class HealthCheckTests
         var result = await check.CheckHealthAsync(Context("startup"));
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Contains("sealed", result.Description);
+        Assert.Contains("inspect application logs", result.Description);
+        Assert.DoesNotContain("sealed", result.Description);
+        Assert.DoesNotContain("sealed", StartupTracker.LastError);
     }
 
     // ---- Disk ------------------------------------------------------------------------
