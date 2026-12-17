@@ -28,7 +28,8 @@ namespace Agrovesto.Backend.API.Extensions
     public static class ServicesExtensions
     {
         public static void AddAppServices(this IServiceCollection services,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            bool registerBackgroundServices = true)
         {
             services.AddSingleton<TimeProvider>(TimeProvider.System);
             services.AddDataProtection();
@@ -183,7 +184,10 @@ namespace Agrovesto.Backend.API.Extensions
             services.AddScoped<IProfileAccessPolicy, DefaultProfileAccessPolicy>();
 
             services.AddScoped<RepaymentOverdueProcessor>();
-            services.AddHostedService<JobSchedulerService>();
+            if (registerBackgroundServices)
+            {
+                services.AddHostedService<JobSchedulerService>();
+            }
 
             services.AddTransient<OverdueRepaymentJob>();
 
