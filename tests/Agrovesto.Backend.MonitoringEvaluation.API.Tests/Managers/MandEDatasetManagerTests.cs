@@ -80,6 +80,27 @@ public sealed class MandEDatasetManagerTests
     }
 
     [Fact]
+    public async Task GetDatasetsAsync_RejectsWorkerWithoutOrganizationAssignment()
+    {
+        var harness = new MandEManagerHarness();
+        harness.Context.BusinessWorkers.Add(new BusinessWorker
+        {
+            UserId = "worker-1",
+            BusinessId = 1,
+            OrganizationCode = null,
+            IsOwner = false,
+            IsActive = true
+        });
+        harness.Context.SaveChanges();
+
+        var query = MandEManagerHarness.Query();
+        query.UserId = "worker-1";
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => harness.Manager.GetDatasetsAsync(query));
+    }
+
+    [Fact]
     public async Task CreateDatasetAsync_PersistsDatasetWithOwnerAndTenant()
     {
         var harness = new MandEManagerHarness();
