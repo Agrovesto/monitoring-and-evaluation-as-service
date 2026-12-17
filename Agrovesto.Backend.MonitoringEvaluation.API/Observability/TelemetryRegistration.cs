@@ -20,7 +20,7 @@ public sealed class TelemetryOptions
 
     public string? Endpoint { get; set; }
 
-    public OtlpExportProtocol Protocol { get; set; } = OtlpExportProtocol.Grpc;
+    public OtlpExportProtocol Protocol { get; set; } = OtlpExportProtocol.HttpProtobuf;
 
     public string? Headers { get; set; }
 
@@ -87,8 +87,20 @@ internal static class TelemetryRegistration
 
         var sampler = BuildSampler(options, configuration, environment);
         var protocol = options.Protocol;
-        var endpoint = options.Endpoint;
-        var headers = options.Headers;
+        var endpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+        if (string.IsNullOrWhiteSpace(endpoint)) endpoint = options.Endpoint;
+        var headers = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_HEADERS");
+        if (string.IsNullOrWhiteSpace(headers)) headers = options.Headers;
+        var protocolSetting = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_PROTOCOL");
+        if (!string.IsNullOrWhiteSpace(protocolSetting))
+        {
+            protocol = protocolSetting.Trim().ToLowerInvariant() switch
+            {
+                "http/protobuf" => OtlpExportProtocol.HttpProtobuf,
+                "grpc" => OtlpExportProtocol.Grpc,
+                _ => throw new InvalidOperationException("OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf or grpc.")
+            };
+        }
         var console = options.ConsoleExporter;
 
         var otel = services.AddOpenTelemetry()
@@ -96,8 +108,8 @@ internal static class TelemetryRegistration
                 .AddService(serviceName: serviceName, serviceVersion: serviceVersion)
                 .AddAttributes(new[]
                 {
-                    new KeyValuePair<string, object>("deployment.environment", environment.EnvironmentName),
-                    new KeyValuePair<string, object>("service.namespace", "agrovesto.nomaos"),
+                    new KeyValuePair<string, object>("deployment.environment.name", environment.EnvironmentName),
+                    new KeyValuePair<string, object>("service.namespace", "agrovesto"),
                     new KeyValuePair<string, object>("host.name", Environment.MachineName)
                 })
                 .AddTelemetrySdk());
