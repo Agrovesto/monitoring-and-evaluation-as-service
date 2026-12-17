@@ -1,6 +1,4 @@
-using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 
@@ -10,8 +8,7 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 /// routing traffic, and reported separately so a failed boot is visible even when the
 /// process is still alive.
 /// </summary>
-public sealed class StartupReadinessHealthCheck(
-    IOptions<ProbeOptions> probeOptions) : IHealthCheck
+public sealed class StartupReadinessHealthCheck : IHealthCheck
 {
     public Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken = default)
