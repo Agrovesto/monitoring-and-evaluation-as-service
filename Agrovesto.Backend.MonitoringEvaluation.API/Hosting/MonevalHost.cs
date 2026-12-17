@@ -99,10 +99,12 @@ public static class MonevalHost
             ServiceVersion);
 
         // ---- Data access ---------------------------------------------------------------
-        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException(
-                "ConnectionStrings:DefaultConnection must be supplied by Vault (secret key 'DefaultConnection') " +
-                "or the NOMAOS_ConnectionStrings__DefaultConnection environment variable.");
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection must be supplied by Vault or runtime configuration.");
+        }
 
         builder.Services.AddDbContext<DataContext>(options =>
             options.UseSqlServer(connectionString, sqlOptions =>
@@ -116,8 +118,19 @@ public static class MonevalHost
             .AddDefaultTokenProviders();
 
         // ---- Authentication ------------------------------------------------------------
-        var jwtKey = builder.Configuration["Jwt:Key"]
-            ?? throw new InvalidOperationException("Jwt:Key must be configured (Vault secret key 'Jwt:Key').");
+        var jwtKey = builder.Configuration["Jwt:Key"];
+        var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+        var jwtAudience = builder.Configuration["Jwt:Audience"];
+
+        if (string.IsNullOrWhiteSpace(jwtKey))
+        {
+            throw new InvalidOperationException("Jwt:Key must be configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
+        {
+            throw new InvalidOperationException("Jwt:Issuer and Jwt:Audience must be configured.");
+        }
 
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -129,8 +142,8 @@ public static class MonevalHost
                     ValidateAudience = true,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
-                    ValidAudience = builder.Configuration["Jwt:Audience"],
-                    ValidIssuer = builder.Configuration["Jwt:Issuer"],
+                    ValidAudience = jwtAudience,
+                    ValidIssuer = jwtIssuer,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
                     RoleClaimType = "Roles"
                 };
