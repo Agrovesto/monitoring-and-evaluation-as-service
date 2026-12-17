@@ -3,7 +3,7 @@
 Monitoring & Evaluation microservice. Exposes dataset/field/record/chart management under
 `/api/v2/m-and-e` plus the probe surface described below.
 
-- **Runtime**: .NET 8 (`global.json` pins SDK `8.0.423`, `rollForward: disable`). **Security note:** .NET 8 reached end of support on November 10, 2026; upgrade the service and shared projects to supported .NET 10 LTS in a separately validated framework migration.
+- **Runtime**: .NET 10 LTS (`global.json` pins SDK `10.0.405`, `rollForward: disable`); container runtime uses ASP.NET `10.0.16`.
 - **Owner**: Nomaos platform
 - **Depends on**: SQL Server (`monitoring_evaluation` schema), HashiCorp Vault, AWS SNS (outbox)
 
