@@ -147,6 +147,50 @@ class VaultPreflightTests(unittest.TestCase):
                 ):
                     vault.preflight_vault(values, opener=fake_opener)
 
+    def test_preflight_uses_runtime_environment_when_config_is_not_in_vault(self):
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+            "ConnectionStrings__DefaultConnection": "Server=sql.example;Database=moneval;",
+            "NOMAOS_Jwt__Issuer": "https://staging.nomaos.com",
+        }
+        responses = [
+            FakeResponse({"auth": {"client_token": "test-token"}}),
+            FakeResponse({"data": {"data": {
+                "Jwt": {"Key": "jwt-signing-key", "Audience": "nomaos-staging"}
+            }}}),
+        ]
+
+        vault.preflight_vault(values, opener=lambda request, timeout: responses.pop(0))
+
+    def test_preflight_rejects_missing_issuer_audience_or_database_connection(self):
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+        }
+        cases = (
+            ("Jwt:Issuer", {"Jwt": {"Key": "key"}}),
+            ("Jwt:Audience", {"Jwt": {"Key": "key", "Issuer": "issuer"}}),
+            ("ConnectionStrings:DefaultConnection",
+             {"Jwt": {"Key": "key", "Issuer": "issuer", "Audience": "audience"}}),
+        )
+
+        for missing_key, payload in cases:
+            with self.subTest(missing_key=missing_key):
+                responses = [
+                    FakeResponse({"auth": {"client_token": "test-token"}}),
+                    FakeResponse({"data": {"data": payload}}),
+                ]
+                with self.assertRaises(vault.VaultPreflightError) as caught:
+                    vault.preflight_vault(values, opener=lambda request, timeout: responses.pop(0))
+                self.assertIn(missing_key, str(caught.exception))
+
     def test_preflight_rejects_missing_app_role_credential(self):
         with self.assertRaises(vault.VaultPreflightError):
             vault.preflight_vault(
