@@ -66,7 +66,7 @@ public sealed class SamplerOptions
     [
         "/health", "/health/live", "/health/ready", "/health/startup",
         "/api/v2/m-and-e/health", "/api/v2/m-and-e/health/live", "/api/v2/m-and-e/health/ready",
-        "/api/v2/m-and-e/health/startup", "/api/v2/m-and-e/metrics", "/metrics"
+        "/api/v2/m-and-e/health/startup"
     ];
 }
 
