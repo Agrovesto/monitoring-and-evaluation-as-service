@@ -66,7 +66,9 @@ public sealed class MandEHealthController(
                 status = "Unhealthy",
                 reason = "Startup has not completed.",
                 startup_state = StartupTracker.Current.ToString(),
-                last_error = StartupTracker.LastError
+                last_error = StartupTracker.LastError is null
+                    ? null
+                    : "Startup failed; inspect application logs."
             });
         }
 
@@ -101,7 +103,9 @@ public sealed class MandEHealthController(
             {
                 duration_ms = Math.Round(phase.TotalMilliseconds, 1)
             }),
-            last_error = StartupTracker.LastError
+            last_error = StartupTracker.LastError is null
+                ? null
+                : "Startup failed; inspect application logs."
         };
 
         return state == StartupTracker.State.Ready
