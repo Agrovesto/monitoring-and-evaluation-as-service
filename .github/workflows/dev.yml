@@ -31,7 +31,7 @@ env:
   # resolved to the newest 8.0 patch on the runner (8.0.428) while global.json
   # demanded 8.0.423, so every job died on its first dotnet invocation with
   # "A compatible .NET SDK was not found". Keep this equal to global.json.
-  DOTNET_SDK_VERSION: 8.0.423
+  DOTNET_SDK_VERSION: 10.0.405
   SOLUTION_PATH: Nomaos.MonitoringEvaluation.sln
   TEST_PROJECT: tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests.csproj
   DOTNET_NOLOGO: true
