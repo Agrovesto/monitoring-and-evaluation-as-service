@@ -116,6 +116,7 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
         "Jwt:Issuer",
         "Jwt:Audience",
         "ConnectionStrings:DefaultConnection",
+        "Outbox:TopicArn",
     )
     missing = []
     for key in required_keys:
