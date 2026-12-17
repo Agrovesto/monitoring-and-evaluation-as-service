@@ -67,6 +67,30 @@ public sealed class TelemetryTests
     }
 
     [Fact]
+    public void ResolveExporterSettings_PerSignalValuesOverrideGlobalValues()
+    {
+        var configuration = TestConfiguration.With(
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://alloy:4317"),
+            ("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc"),
+            ("OTEL_EXPORTER_OTLP_HEADERS", "x-api-key=global"),
+            ("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "http://alloy-metrics:4318"),
+            ("OTEL_EXPORTER_OTLP_METRICS_PROTOCOL", "http/protobuf"),
+            ("OTEL_EXPORTER_OTLP_METRICS_HEADERS", "x-api-key=metrics"));
+        var options = new TelemetryOptions
+        {
+            Endpoint = "http://json-config:4317",
+            Protocol = OtlpExportProtocol.Grpc,
+            Headers = "x-api-key=json"
+        };
+
+        var resolved = TelemetryRegistration.ResolveExporterSettings(configuration, options, "METRICS");
+
+        Assert.Equal("http://alloy-metrics:4318", resolved.Endpoint);
+        Assert.Equal(OtlpExportProtocol.HttpProtobuf, resolved.Protocol);
+        Assert.Equal("x-api-key=metrics", resolved.Headers);
+    }
+
+    [Fact]
     public void ResolveExporterSettings_UsesAppsettingsWhenStandardEnvironmentIsAbsent()
     {
         var configuration = TestConfiguration.Empty();
