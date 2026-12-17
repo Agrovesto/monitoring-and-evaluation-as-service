@@ -1,4 +1,7 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Observability;
 
@@ -33,6 +36,39 @@ public sealed class RedactionTests
     public void OrdinaryKeys_AreNotRedacted(string key)
     {
         Assert.False(RedactingDestructuringPolicy.IsSensitiveKey(key));
+    }
+
+    [Fact]
+    public void Enricher_RedactsScalarStructuredProperties()
+    {
+        var sink = new CollectingSink();
+        using var logger = new LoggerConfiguration()
+            .Enrich.With(new SensitivePropertyRedactionEnricher())
+            .WriteTo.Sink(sink)
+            .CreateLogger();
+
+        logger.Information(
+            "Request with credentials {Authorization} and password {Password}; method {Method}",
+            "Bearer abc.def.ghi",
+            "do-not-log",
+            "GET");
+
+        var logEvent = Assert.Single(sink.Events);
+        Assert.Equal(
+            RedactingDestructuringPolicy.Redacted,
+            Assert.IsType<ScalarValue>(logEvent.Properties["Authorization"]).Value);
+        Assert.Equal(
+            RedactingDestructuringPolicy.Redacted,
+            Assert.IsType<ScalarValue>(logEvent.Properties["Password"]).Value);
+        Assert.Equal("GET",
+            Assert.IsType<ScalarValue>(logEvent.Properties["Method"]).Value);
+    }
+
+    private sealed class CollectingSink : ILogEventSink
+    {
+        public List<LogEvent> Events { get; } = [];
+
+        public void Emit(LogEvent logEvent) => Events.Add(logEvent);
     }
 
     [Fact]
