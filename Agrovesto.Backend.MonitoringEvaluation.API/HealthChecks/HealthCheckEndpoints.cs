@@ -27,6 +27,21 @@ public static class HealthCheckEndpoint
         await context.Response.WriteAsJsonAsync(payload, cancellationToken: context.RequestAborted);
     }
 
+    public static object BuildUptime(string serviceName, string serviceVersion)
+    {
+        var uptime = DateTimeOffset.UtcNow - StartupTracker.StartedAt;
+        return new
+        {
+            status = "Healthy",
+            ready = StartupTracker.ReadyAt is not null,
+            service = serviceName,
+            version = serviceVersion,
+            environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Unknown",
+            timestamp = DateTimeOffset.UtcNow.ToString("O"),
+            uptimeSeconds = Math.Round(uptime.TotalSeconds, 2)
+        };
+    }
+
     public static object Build(HealthReport report, string serviceName, string serviceVersion)
     {
         var uptime = DateTimeOffset.UtcNow - StartupTracker.StartedAt;
