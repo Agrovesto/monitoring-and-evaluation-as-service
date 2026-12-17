@@ -3,7 +3,7 @@
 Monitoring & Evaluation microservice. Exposes dataset/field/record/chart management under
 `/api/v2/m-and-e` plus the probe surface described below.
 
-- **Runtime**: .NET 8 (`global.json` pins SDK `8.0.423`, `rollForward: disable`)
+- **Runtime**: .NET 8 (`global.json` pins SDK `8.0.423`, `rollForward: disable`). **Security note:** .NET 8 reached end of support on November 10, 2026; upgrade the service and shared projects to supported .NET 10 LTS in a separately validated framework migration.
 - **Owner**: Nomaos platform
 - **Depends on**: SQL Server (`monitoring_evaluation` schema), HashiCorp Vault, AWS SNS (outbox)
 
@@ -15,17 +15,13 @@ Monitoring & Evaluation microservice. Exposes dataset/field/record/chart managem
 # 1. SDK must match global.json exactly
 dotnet --version   # 8.0.423
 
-# 2. Local config (no secrets)
-cp Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Local.json \
-   Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Local.json
-
-# 3. Required values — Vault is off in Development, so supply these locally
+# 2. Required values — Vault is off in Development, so supply these locally
 export NOMAOS_ConnectionStrings__DefaultConnection='Server=localhost;Database=nomaos;User Id=sa;Password=...;TrustServerCertificate=True'
 export NOMAOS_Jwt__Key='<32+ char dev key>'
 export NOMAOS_Jwt__Issuer='nomaos-dev'
 export NOMAOS_Jwt__Audience='nomaos-dev-clients'
 
-# 4. Run
+# 3. Run
 dotnet run --project Agrovesto.Backend.MonitoringEvaluation.API
 ```
 
@@ -43,8 +39,7 @@ dotnet tool install -g dotnet-reportgenerator-globaltool
 reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:TestResults/html
 ```
 
-Coverage floor is enforced in CI (`.github/workflows/moneval-ci.yml`, currently **45%** line
-coverage on `Agrovesto.Backend.MonitoringEvaluation.API`). Raise the floor as the suite grows.
+CI test, dependency, security and SonarQube checks are defined in `.github/workflows/dev.yml`. The active workflow is the source of truth for current quality gates.
 
 What is covered today:
 
@@ -76,8 +71,8 @@ The path is defined **per environment in appsettings**, never hardcoded:
 | Environment | File | `Vault:SecretPath` | `Vault:FailOnError` |
 |---|---|---|---|
 | Development | `appsettings.Development.json` | `moneval/dev/appsetting` | `false` |
-| Staging | `appsettings.Staging.json` | **`moneval/staging/appsetting`** | `true` |
-| Production | `appsettings.Production.json` | `moneval/prod/appsetting` | `true` |
+| Staging | `appsettings.Staging.json` | **`moneval/staging/appsettings`** | `true` |
+| Production | `appsettings.Production.json` | `moneval/prod/appsettings` | `true` |
 | Any | override | `NOMAOS_Vault__SecretPath=...` | |
 
 Credentials are read from the standard environment variables — **never** from config files:
@@ -116,8 +111,7 @@ Expected secret shape (KV v2, mount `kv`):
 Connection strings are flattened to `ConnectionStrings:DefaultConnection`; JWT keys to
 `Jwt:Key`; nested objects are supported to arbitrary depth.
 
-`Vault:RequiredKeys` (default `Jwt:Key;ConnectionStrings:DefaultConnection`) is asserted after
-the load — if a key is missing the service fails fast in staging/prod instead of booting broken.
+`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection`) is asserted after the load. A missing signing key, issuer, audience or database connection prevents startup.
 
 A single read happens during startup; the last outcome is reported by the `vault-secrets` probe
 and cached for `Vault:HealthCacheSeconds` so probes never hammer Vault.
@@ -136,11 +130,9 @@ All endpoints are anonymous, `no-store`, and safe for load balancers.
 | `GET /api/v2/m-and-e/health` | Aggregate, includes per-check detail | any `Unhealthy` check |
 | `GET /api/v2/m-and-e/status` | Version, uptime, startup state, process stats | never |
 | `GET /api/v2/m-and-e/uptime` | Same as `/status` | never |
-| `GET /api/v2/m-and-e/metrics` | Prometheus rendering of the OTel `MeterProvider` | never (404 if metrics disabled) |
 | `GET /health`, `/health/live`, `/health/ready`, `/health/startup` | Root aliases used by the platform | same semantics |
 
-`200` = Healthy **or** Degraded; `503` = Unhealthy. Degraded dependencies (outbox backlog, low
-disk) never remove an instance from rotation.
+`200` = Healthy **or** Degraded; `503` = Unhealthy. An outbox backlog or low disk space is Degraded; missing database objects, unavailable dependencies, incomplete startup or missing secrets are Unhealthy and block promotion.
 
 Example:
 
@@ -168,8 +160,7 @@ Registered checks: `sql-server` (critical), `vault-secrets` (critical), `outbox-
 
 ## OpenTelemetry
 
-Traces and metrics are exported over **OTLP/gRPC** to a collector (Tempo, Jaeger, Honeycomb,
-Datadog agent — anything OTLP).
+Traces and metrics are exported to a collector over **OTLP**. The standard `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_HEADERS` environment variables override their appsettings equivalents. Both gRPC and HTTP/protobuf are supported.
 
 ```jsonc
 "OpenTelemetry": {
@@ -197,8 +188,8 @@ Details:
   `moneval.uptime`.
 - **Sampling**: `ParentBasedTraceIdRatio` by default. `Ratio` is overridden by
   `OTEL_TRACES_SAMPLER_ARG` if set. `Type: "Latency"` samples slowly-executing traces
-  regardless of ratio. Probe/metrics paths are excluded from tracing so they never pollute
-  a sampled backend.
+  regardless of ratio. Health probe paths are excluded from tracing so they never pollute
+  a sampled backend. Metrics are pushed over OTLP; this service does not expose a Prometheus scrape endpoint.
 - **Logs**: Serilog also ships log records over OTLP to the same collector, carrying
   `trace_id` / `span_id` so logs, traces and metrics correlate in Grafana/Jaeger.
 
@@ -224,20 +215,23 @@ Serilog's own diagnostics are piped to stderr through `SelfLog`.
 ```jsonc
 {
   "Vault": {
-    "Enabled": true, "Uri": "", "MountPoint": "kv", "SecretPath": "moneval/staging/appsetting",
+    "Enabled": true, "Uri": "", "MountPoint": "kv", "SecretPath": "moneval/staging/appsettings",
     "KvVersion": 2, "FailOnError": true, "HealthCacheSeconds": 30,
-    "RequiredKeys": "Jwt:Key;ConnectionStrings:DefaultConnection"
+    "RequiredKeys": "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
   },
   "HealthChecks": {
     "DatabaseTimeoutSeconds": 5, "DatabaseFailureIsDegraded": false,
     "Disk":  { "Enabled": true, "DegradedBelowMegabytes": 2048, "UnhealthyBelowMegabytes": 256 },
     "Outbox":{ "Enabled": true, "PendingThreshold": 500, "FailedThreshold": 25 }
   },
-  "Serilog": {
-    "MinimumLevel": "Information", "ConsoleEnabled": true, "ConsoleMode": "Detailed",
-    "FileEnabled": false, "OpenTelemetryEnabled": true, "RequestLogging": true
+  "Moneval": {
+    "Serilog": {
+      "MinimumLevel": "Information", "ConsoleEnabled": true, "ConsoleMode": "Detailed",
+      "FileEnabled": false, "OpenTelemetryEnabled": true, "RequestLogging": true
+    }
   },
-  "CorsOrigins": "", "CorsAllowCredentials": false
+  "CorsOrigins": "https://app.example.com,https://admin.example.com",
+  "CorsAllowCredentials": false
 }
 ```
 
@@ -250,12 +244,12 @@ blue/green slots. Nothing about the port is baked in:
 
 | Slot  | Port | Where it comes from |
 |-------|------|---------------------|
-| blue  | 5015 | image default (`ASPNETCORE_HTTP_PORTS=5015`) |
-| green | 5016 | orchestrator sets `ASPNETCORE_HTTP_PORTS=5016` |
+| blue  | 5015 | staging deploy sets `ASPNETCORE_URLS=http://+:5015` |
+| green | 5016 | staging deploy sets `ASPNETCORE_URLS=http://+:5016` |
 
 ```bash
-docker build -f Agrovesto.Backend.MonitoringEvaluation.API/Dockerfile \
-  --build-arg APP_VERSION=1.2.3 --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
+docker build -f Dockerfile \
+  --build-arg BUILD_VERSION=1.2.3 --build-arg COMMIT_SHA=$(git rev-parse HEAD) \
   -t moneval .
 
 # blue slot
@@ -277,11 +271,10 @@ docker run -d --env-file /opt/moneval/green.env -e ASPNETCORE_HTTP_PORTS=5016 mo
 not expand expressions in that variable at runtime, which is why the image
 carries no port in `ASPNETCORE_URLS`.
 
-Runs as non-root (uid 64198). `HEALTHCHECK` probes
-`/api/v2/m-and-e/health/live` on whichever port the container was told to use.
+Runs as the non-root `APP_UID` supplied by the ASP.NET runtime base image (1654 on the current Jammy image). The Docker `HEALTHCHECK` probes `/health/live`; deployment separately gates traffic on `/health/ready`. The image default is port 8080 (ECS); staging overrides it with 5015 or 5016.
 Publishing, promotion and rollback are covered in [`../deploy/README.md`](../deploy/README.md).
 
-`APP_VERSION` and `GIT_SHA` are baked into the image and surface in `/api/v2/m-and-e/status`,
+The Docker build injects `APP_VERSION` and `GIT_SHA` into the runtime environment; they surface in `/api/v2/m-and-e/status`,
 the `X-Service-Version` response header and the OpenTelemetry `service.version` resource
 attribute. Locally they fall back to the assembly version and `unknown`.
 
