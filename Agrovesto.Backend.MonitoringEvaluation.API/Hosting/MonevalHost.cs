@@ -116,6 +116,18 @@ public static class MonevalHost
                 sqlOptions.UseNetTopologySuite();
             }));
 
+        var dataProtectionKeyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
+        if (string.IsNullOrWhiteSpace(dataProtectionKeyRingPath))
+        {
+            throw new InvalidOperationException(
+                "DataProtection:KeyRingPath must point to persistent shared storage.");
+        }
+
+        Directory.CreateDirectory(dataProtectionKeyRingPath);
+        builder.Services.AddDataProtection()
+            .SetApplicationName(ServiceName)
+            .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeyRingPath));
+
         builder.Services.AddIdentity<User, Role>()
             .AddEntityFrameworkStores<DataContext>()
             .AddDefaultTokenProviders();
