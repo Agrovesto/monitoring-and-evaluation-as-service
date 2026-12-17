@@ -288,6 +288,23 @@ public static class RequiredKeyValidator
                 ". Check the Vault secret (kv/moneval/<env>/appsettings) or the NOMAOS_ environment variables.");
         }
     }
+
+    public static void EnsureMinimumUtf8Length(
+        IConfiguration configuration, string key, int minimumBytes)
+    {
+        if (minimumBytes < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minimumBytes));
+        }
+
+        var value = configuration[key];
+        if (string.IsNullOrWhiteSpace(value)
+            || System.Text.Encoding.UTF8.GetByteCount(value) < minimumBytes)
+        {
+            throw new VaultConfigurationException(
+                $"Configuration key {key} must contain at least {minimumBytes} UTF-8 bytes.");
+        }
+    }
 }
 
 public sealed class VaultConfigurationException(string message) : Exception(message);
