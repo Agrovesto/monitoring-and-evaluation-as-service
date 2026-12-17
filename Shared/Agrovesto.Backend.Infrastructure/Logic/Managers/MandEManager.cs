@@ -318,10 +318,15 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         public async Task<MandEFieldDefinition> CreateFieldAsync(MandEFieldDefinition model, ListQueryParams args)
         {
             await EnsureBusinessAccessAsync(args);
-            // Optional: validate uniqueness per subactivity and business
-            var exists = (await _catalog.GetFieldsAsync(model.MandESubActivityId))
-                         .Any(f => f.Key.Equals(model.Key, StringComparison.OrdinalIgnoreCase)
-                                   && f.BelongToBusinessCode == model.BelongToBusinessCode);
+            // Resolve the sub-activity inside the authenticated business/organization.
+            var subActivity = (await _catalog.GetSubActivitiesAsync(
+                model.MandESubActivityId, args.businessCode!, args.organizationCode)).FirstOrDefault();
+            if (subActivity is null)
+                throw new UnauthorizedAccessException("The sub-activity is outside the authenticated business/organization scope.");
+
+            var exists = (await _catalog.GetFieldsAsync(
+                    model.MandESubActivityId, args.businessCode!, args.organizationCode))
+                .Any(field => field.Key.Equals(model.Key, StringComparison.OrdinalIgnoreCase));
 
             if (exists)
                 throw new InvalidOperationException($"Field with key '{model.Key}' already exists for this sub-activity.");
@@ -339,9 +344,15 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
              ?? throw new Exception("Business does not exist");
 
-                var existingFields = (await _catalog.GetFieldsAsync(args.Id))
-                              .Select(f => f.Key.ToLower())
-                              .ToHashSet();
+                var subActivity = (await _catalog.GetSubActivitiesAsync(
+                    args.Id, args.businessCode!, args.organizationCode)).FirstOrDefault();
+                if (subActivity is null)
+                    throw new UnauthorizedAccessException("The sub-activity is outside the authenticated business/organization scope.");
+
+                var existingFields = (await _catalog.GetFieldsAsync(
+                        args.Id, args.businessCode!, args.organizationCode))
+                    .Select(field => field.Key.ToLowerInvariant())
+                    .ToHashSet(StringComparer.Ordinal);
 
                 var toInsert = models
                     .Where(d => !existingFields.Contains(d.Key.ToLower()))
