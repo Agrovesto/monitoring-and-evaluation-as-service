@@ -31,25 +31,16 @@
 
     <PackageReference Include="Moq" Version="4.20.72" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.16" />
-
-    <!-- Configuration / Options / DI for MergeSecrets, ConfigurationRoot,
-         BuildServiceProvider and IServiceScopeFactory. These are used directly by the
-         tests, so they are referenced explicitly rather than relied on transitively.
-         Versions sit at the top of the 10.0 band: Logging.Abstractions in particular
-         must be 10.0.16, because VaultSharp.Extensions.Configuration (reached through the
-         shared API project) requires at least that and anything lower is NU1605. -->
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
 
     <!-- MandEManagerHarness builds a throwaway DataContext. The in-memory provider is a
          separate package the API project does not reference, and it must match the
          EntityFrameworkCore version pinned by the Infrastructure project (10.0.16) —
          a higher value here is a downgrade and trips NU1605. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
