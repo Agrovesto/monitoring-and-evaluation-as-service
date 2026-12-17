@@ -18,12 +18,30 @@ if global_json.is_file():
 
 projects = list(ROOT.rglob("*.csproj"))
 require(bool(projects), "No .csproj files found")
+project_text = []
 for project in projects:
     content = project.read_text(encoding="utf-8-sig", errors="replace")
+    project_text.append(content)
     frameworks = re.findall(r"<TargetFrameworks?>(.*?)</TargetFrameworks?>", content, re.S)
     require(bool(frameworks), f"{project.relative_to(ROOT)} has no TargetFramework")
     require(all("net10.0" in value and "net8.0" not in value for value in frameworks),
             f"{project.relative_to(ROOT)} must target net10.0 only")
+
+all_projects = "\n".join(project_text)
+required_packages = (
+    "OpenTelemetry.Extensions.Hosting",
+    "OpenTelemetry.Exporter.OpenTelemetryProtocol",
+    "OpenTelemetry.Instrumentation.AspNetCore",
+    "OpenTelemetry.Instrumentation.Http",
+    "OpenTelemetry.Instrumentation.SqlClient",
+    "OpenTelemetry.Instrumentation.Runtime",
+    "OpenTelemetry.Instrumentation.Process",
+)
+for package in required_packages:
+    require(package in all_projects, f"Required telemetry package missing: {package}")
+require("-beta" not in all_projects, "Beta NuGet dependencies are not permitted in the platform baseline")
+require("OpenTelemetry.Exporter.Prometheus.AspNetCore" not in all_projects,
+        "Direct Prometheus exporter is not part of the standard; export OTLP to the collector")
 
 dockerfile = ROOT / "Dockerfile"
 require(dockerfile.is_file(), "Dockerfile is missing")
@@ -33,16 +51,30 @@ if dockerfile.is_file():
     require("dotnet/aspnet:10.0.16" in docker, "Docker runtime stage must use ASP.NET 10.0.16")
     require("/health/live" in docker, "Docker HEALTHCHECK must use /health/live")
     require(re.search(r"^USER\s+\$?APP_UID|^USER\s+\d+", docker, re.M) is not None,
-            "Container must run as non-root")
+            "Container must run as a non-root user")
 
 sources = list(ROOT.rglob("*.cs"))
 source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sources)
 for endpoint in ("/health/live", "/health/ready", "/health"):
     require(endpoint in source_text, f"Application source must register {endpoint}")
 require("AddOpenTelemetry" in source_text, "OpenTelemetry registration is missing")
+require("AddOtlpExporter" in source_text, "OTLP exporter registration is missing")
 require("Vault" in source_text, "Vault integration/health contract is missing")
-require("Serilog" in source_text or "AddOpenTelemetry" in source_text,
-        "Structured logging integration is missing")
+require(any(token in source_text for token in ("JsonFormatter", "SafeJsonFormatter", "OpenTelemetryEnabled")),
+        "Structured JSON/OTLP log pipeline is missing")
+
+contract_workflow = ROOT / ".github/workflows/platform-contract.yml"
+require(contract_workflow.is_file(), "Platform contract workflow is missing")
+if contract_workflow.is_file():
+    workflow = contract_workflow.read_text(encoding="utf-8", errors="replace")
+    require("10.0.405" in workflow, "Platform workflow must install SDK 10.0.405")
+    require("dotnet test" in workflow, "Platform workflow must run solution tests")
+    require("--vulnerable --include-transitive" in workflow, "Platform workflow must audit transitive NuGet vulnerabilities")
+
+dev_workflow = ROOT / ".github/workflows/dev.yml"
+if dev_workflow.is_file():
+    dev = dev_workflow.read_text(encoding="utf-8", errors="replace")
+    require("continue-on-error: true" not in dev, "Dev PR quality/security gates must not be fail-soft")
 
 if errors:
     print("PLATFORM CONTRACT: FAILED")
