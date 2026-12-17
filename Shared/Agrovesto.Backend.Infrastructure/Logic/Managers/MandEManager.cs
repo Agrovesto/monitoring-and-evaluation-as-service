@@ -519,7 +519,12 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         public async Task<List<MandEActivityLogModel>> GetMandELogsAsync(long subActivityId, ListQueryParams args)
         {
             await EnsureBusinessAccessAsync(args);
-            var logs = await _entries.GetMandELogsAsync(subActivityId,args);
+            var subActivity = (await _catalog.GetSubActivitiesAsync(
+                subActivityId, args.businessCode!, args.organizationCode)).FirstOrDefault();
+            if (subActivity is null)
+                throw new UnauthorizedAccessException("The sub-activity is outside the authenticated business/organization scope.");
+
+            var logs = await _entries.GetMandELogsAsync(subActivityId, args);
             return logs.Select(l => new MandEActivityLogModel
             {
                 Id = l.Id,
