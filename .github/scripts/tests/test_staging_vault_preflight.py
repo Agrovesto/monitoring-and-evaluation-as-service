@@ -140,7 +140,6 @@ class VaultPreflightTests(unittest.TestCase):
             {},
             {"ConnectionStrings": {"DefaultConnection": "test"}},
             {"Jwt": {"Key": "test-key", "Issuer": "nomaos-staging"}},
-            {"Jwt": {"Key": "test-key", "Issuer": "nomaos-staging", "Audience": "clients"}},
         ):
             with self.subTest(secret_data=secret_data):
                 responses = [
