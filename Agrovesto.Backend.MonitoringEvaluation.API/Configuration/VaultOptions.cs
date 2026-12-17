@@ -31,7 +31,7 @@ public sealed class VaultOptions
     public string MountPoint { get; set; } = "kv";
 
     /// <summary>
-    /// Secret path within the mount, e.g. <c>moneval/staging/appsetting</c>.
+    /// Secret path within the mount, e.g. <c>moneval/staging/appsettings</c>.
     /// Must not include the mount point.
     /// </summary>
     public string SecretPath { get; set; } = string.Empty;
