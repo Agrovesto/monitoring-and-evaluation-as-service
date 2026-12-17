@@ -76,7 +76,8 @@ public sealed class MandEHealthController(
             registration.Tags.Contains(ProbeOptions.DatabaseTag)
             || registration.Tags.Contains(ProbeOptions.SecretsTag)
             || registration.Tags.Contains(ProbeOptions.CriticalTag)
-            || registration.Tags.Contains(ProbeOptions.HostTag), cancellationToken);
+            || registration.Tags.Contains(ProbeOptions.HostTag)
+            || registration.Tags.Contains(ProbeOptions.StartupTag), cancellationToken);
 
         return HealthResult(report, includeChecks: true);
     }
