@@ -22,12 +22,24 @@ public sealed class MandEFieldManagerTests
             Order = order
         };
 
+    private static void SeedDataset(MandEManagerHarness harness, long id = 1, string? organizationCode = null)
+        => harness.Repository.SeedDataset(new MandEDataset
+        {
+            Id = id,
+            Name = $"Dataset {id}",
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = organizationCode,
+            MandEOwnerType = MandEOwnerType.Business,
+            CreatedOn = DateTimeOffset.UtcNow
+        });
+
     [Fact]
     public async Task CreateDataSetFieldAsync_PersistsFieldWithTenantAndOrder()
     {
         var harness = new MandEManagerHarness();
         var query = MandEManagerHarness.Query(organizationCode: "ORG-1");
         query.Id = 11;
+        SeedDataset(harness, 11, "ORG-1");
 
         var id = await harness.Manager.CreateDataSetFieldAsync(Dto("unit_price", order: 3), query);
 
@@ -43,6 +55,7 @@ public sealed class MandEFieldManagerTests
     public async Task CreateDataSetFieldAsync_DefaultsOrderToOne()
     {
         var harness = new MandEManagerHarness();
+        SeedDataset(harness);
 
         await harness.Manager.CreateDataSetFieldAsync(Dto(order: 0), MandEManagerHarness.Query());
 
@@ -53,6 +66,7 @@ public sealed class MandEFieldManagerTests
     public async Task CreateDataSetFieldAsync_RejectsDuplicateKeyIgnoringCase()
     {
         var harness = new MandEManagerHarness();
+        SeedDataset(harness);
         harness.Repository.SeedField(MandEManagerHarness.Field("Total", datasetId: 1));
 
         var query = MandEManagerHarness.Query();
@@ -68,6 +82,8 @@ public sealed class MandEFieldManagerTests
     public async Task CreateDataSetFieldAsync_AllowsSameKeyInDifferentDataset()
     {
         var harness = new MandEManagerHarness();
+        SeedDataset(harness, 1);
+        SeedDataset(harness, 2);
         harness.Repository.SeedField(MandEManagerHarness.Field("total", datasetId: 1));
 
         var query = MandEManagerHarness.Query();
@@ -106,6 +122,7 @@ public sealed class MandEFieldManagerTests
     public async Task CreateDataSetFieldAsync_ComputedFormulaIsValidatedAgainstExistingFields()
     {
         var harness = new MandEManagerHarness();
+        SeedDataset(harness);
         harness.Repository.SeedField(MandEManagerHarness.Field("price", datasetId: 1));
         var query = MandEManagerHarness.Query();
         query.Id = 1;
@@ -150,6 +167,7 @@ public sealed class MandEFieldManagerTests
     {
         var harness = new MandEManagerHarness();
 
+        SeedDataset(harness);
         await harness.Manager.CreateDataSetFieldAsync(
             Dto(type: "select", options: ["Low", "Medium", "High"]), MandEManagerHarness.Query());
 
@@ -181,7 +199,7 @@ public sealed class MandEFieldManagerTests
             Id = 2, Key = "a", Name = "a", Label = "a", Type = "text", Order = 1, MandEDatasetId = 1
         });
 
-        var fields = (await harness.Manager.GetDataSetFieldsAsync(1)).ToList();
+        var fields = (await harness.Manager.GetDataSetFieldsAsync(1, MandEManagerHarness.Query())).ToList();
 
         Assert.Equal(["a", "b"], fields.Select(field => field.Key));
         Assert.All(fields, field => Assert.Equal("Yields", field.DatasetName));
