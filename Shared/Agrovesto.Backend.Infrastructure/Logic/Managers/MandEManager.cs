@@ -111,8 +111,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 .SingleOrDefaultAsync(x =>
                     x.BusinessCode == businessCode &&
                     x.IsActive &&
-                    !x.IsSuspended &&
-                    x.BusinessStatus != Agrovesto.Backend.Core.Enums.BusinessStatus.Deactivated.ToString());
+                    !x.IsSuspended);
 
             if (business is null)
             {
