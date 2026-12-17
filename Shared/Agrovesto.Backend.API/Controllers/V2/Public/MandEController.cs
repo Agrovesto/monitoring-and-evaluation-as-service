@@ -249,14 +249,17 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
         // LIST FIELDS
         [HttpGet("getfields/{datasetId}")]
-        public async Task<IActionResult> GetFields(long datasetId)
+        public async Task<IActionResult> GetFields(long datasetId, [FromQuery] ListQueryParams query)
         {
-             
-
-
             try
             {
-                var fields = await _datasetManager.GetDataSetFieldsAsync(datasetId);
+                query.Id = datasetId;
+                query.UserId = CurrentUserId;
+                var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
+                if (orgError != null) return orgError;
+                query.organizationCode = resolvedOrgCode;
+
+                var fields = await _datasetManager.GetDataSetFieldsAsync(datasetId, query);
                 return Ok(new PagedListResponse<IEnumerable<MandEFieldDto>>()
                 {
                     Data = fields,
@@ -485,9 +488,16 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
         [HttpPost("create-chart")]
         public async Task<IActionResult> CreateChart(
             long datasetId,
-            [FromBody] CreateMandEChartDto dto)
+            [FromBody] CreateMandEChartDto dto,
+            [FromQuery] ListQueryParams query)
         {
-            var chart = await _datasetManager.CreateChartAsync(datasetId, dto);
+            query.Id = datasetId;
+            query.UserId = CurrentUserId;
+            var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
+            if (orgError != null) return orgError;
+            query.organizationCode = resolvedOrgCode;
+
+            var chart = await _datasetManager.CreateChartAsync(datasetId, dto, query);
             return Ok(chart);
         }
 
@@ -504,9 +514,15 @@ namespace Agrovesto.Backend.API.Controllers.V2.Public
 
         // LIST CHARTS
         [HttpGet("get-charts")]
-        public async Task<IActionResult> GetCharts(long datasetId)
+        public async Task<IActionResult> GetCharts(long datasetId, [FromQuery] ListQueryParams query)
         {
-            var charts = await _datasetManager.GetChartsAsync(datasetId);
+            query.Id = datasetId;
+            query.UserId = CurrentUserId;
+            var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
+            if (orgError != null) return orgError;
+            query.organizationCode = resolvedOrgCode;
+
+            var charts = await _datasetManager.GetChartsAsync(datasetId, query);
             return Ok(charts);
         }
 
