@@ -275,8 +275,60 @@ internal static class VaultClientFactory
                 new TokenAuthMethodInfo(token)) { Namespace = options.Namespace });
         }
 
-        var auth = new AppRoleAuthMethodInfo(options.RoleId, options.SecretId);
+        var roleId = VaultAppRoleCredentialDecoder.DecodeBase64(options.RoleId, "VAULT_ROLE_ID");
+        var secretId = VaultAppRoleCredentialDecoder.DecodeBase64(options.SecretId, "VAULT_SECRET_ID");
+        var auth = new AppRoleAuthMethodInfo(roleId, secretId);
         return new VaultClient(new VaultClientSettings(options.Uri, auth) { Namespace = options.Namespace });
+    }
+}
+
+/// <summary>
+/// Decodes the Base64-encoded UTF-8 AppRole credentials documented by this service.
+/// The encoded values stay in the runtime environment; only the decoded values are
+/// passed to VaultSharp. Errors deliberately identify the setting, never its value.
+/// </summary>
+public static class VaultAppRoleCredentialDecoder
+{
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(
+        encoderShouldEmitUTF8Identifier: false,
+        throwOnInvalidBytes: true);
+
+    public static string DecodeBase64(string? encodedValue, string settingName)
+    {
+        if (string.IsNullOrWhiteSpace(settingName))
+        {
+            throw new ArgumentException("A setting name is required.", nameof(settingName));
+        }
+
+        if (string.IsNullOrWhiteSpace(encodedValue))
+        {
+            throw new VaultConfigurationException(
+                $"{settingName} is required and must be Base64-encoded UTF-8.");
+        }
+
+        try
+        {
+            var bytes = Convert.FromBase64String(encodedValue.Trim());
+            var decoded = StrictUtf8.GetString(bytes);
+
+            if (string.IsNullOrWhiteSpace(decoded))
+            {
+                throw new VaultConfigurationException(
+                    $"{settingName} decodes to an empty value.");
+            }
+
+            return decoded;
+        }
+        catch (FormatException)
+        {
+            throw new VaultConfigurationException(
+                $"{settingName} must contain a valid Base64-encoded UTF-8 value.");
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            throw new VaultConfigurationException(
+                $"{settingName} must decode to a valid UTF-8 value.");
+        }
     }
 }
 

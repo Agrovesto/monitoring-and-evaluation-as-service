@@ -6,6 +6,11 @@ on:
     paths:
       - ".github/workflows/staging.yml"
       - ".github/scripts/staging-*"
+      - ".github/scripts/tests/**"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultOptions.cs"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Staging.json"
+      - "tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Configuration/VaultConfigurationTests.cs"
       - ".github/workflows/validate-staging-config.yml"
 
 permissions:
@@ -35,6 +40,12 @@ jobs:
           sudo apt-get install --yes shellcheck
           shellcheck --severity=warning .github/scripts/staging-deploy.sh .github/scripts/staging-ssm-command.sh
 
+      - name: Validate Python Vault preflight
+        run: |
+          set -euo pipefail
+          python3 -m py_compile .github/scripts/staging-vault-preflight.py
+          python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v
+
       - name: Validate YAML syntax
         run: |
           ruby -e 'require "yaml"; YAML.load_file(".github/workflows/staging.yml", aliases: true)'
@@ -44,7 +55,7 @@ jobs:
         run: |
           go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/staging.yml .github/workflows/dev.yml
 
-      - name: Check Moneval deployment identity and health endpoints
+      - name: Check Moneval deployment and Vault configuration contract
         run: |
           set -euo pipefail
           grep -Fq 'APP_NAME: moneval-api' .github/workflows/staging.yml
@@ -55,5 +66,17 @@ jobs:
           grep -Fq 'READY_PATH="/health/ready"' .github/scripts/staging-deploy.sh
           grep -Fq 'LIVE_PATH="/health/live"' .github/scripts/staging-deploy.sh
           grep -Fq -- '--env "GIT_SHA=$COMMIT_SHA"' .github/scripts/staging-deploy.sh
+          grep -Fq 'staging-vault-preflight.py' .github/scripts/staging-deploy.sh
+          grep -Fq 'staging-vault-preflight.py' .github/scripts/staging-ssm-command.sh
+          grep -Fq 'VaultAppRoleCredentialDecoder.DecodeBase64' Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs
           ! grep -Eq 'input-api|input_api|5013|5014|agrovesto-dev-input' .github/workflows/staging.yml .github/scripts/staging-deploy.sh
-          echo "Moneval service configuration assertions passed."
+          python3 - <<'PY'
+          import json
+          with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Staging.json", encoding="utf-8") as stream:
+              settings = json.load(stream)["Vault"]
+          assert settings["Uri"] == "", "Staging Vault URI must come from VAULT_ADDR"
+          assert settings["MountPoint"] == "kv"
+          assert settings["SecretPath"] == "moneval/staging/appsetting"
+          assert settings["FailOnError"] is True
+          PY
+          echo "Moneval deployment and Vault configuration assertions passed."
