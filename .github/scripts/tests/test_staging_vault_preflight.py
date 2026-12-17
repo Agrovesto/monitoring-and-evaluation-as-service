@@ -156,11 +156,12 @@ class VaultPreflightTests(unittest.TestCase):
             "Vault__SecretPath": "moneval/staging/appsettings",
             "ConnectionStrings__DefaultConnection": "Server=sql.example;Database=moneval;",
             "NOMAOS_Jwt__Issuer": "https://staging.nomaos.com",
+            "NOMAOS_Jwt__Key": "runtime-jwt-signing-key",
         }
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
             FakeResponse({"data": {"data": {
-                "Jwt": {"Key": "jwt-signing-key", "Audience": "nomaos-staging"}
+                "Jwt": {"Key": "", "Audience": "nomaos-staging"}
             }}}),
         ]
 
