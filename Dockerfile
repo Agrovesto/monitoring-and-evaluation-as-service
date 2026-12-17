@@ -3,7 +3,7 @@
 ########################################
 # STAGE 1 — BUILD
 ########################################
-FROM mcr.microsoft.com/dotnet/sdk:8.0.423-jammy AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-jammy AS build
 
 WORKDIR /src
 
@@ -64,7 +64,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
 ########################################
 # STAGE 2 — RUNTIME
 ########################################
-FROM mcr.microsoft.com/dotnet/aspnet:8.0.31-jammy AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-jammy AS runtime
 
 ARG COMMIT_SHA=unknown
 ARG BUILD_VERSION=0.0.0
