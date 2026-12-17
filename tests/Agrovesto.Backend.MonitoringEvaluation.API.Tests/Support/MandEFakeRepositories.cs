@@ -44,7 +44,11 @@ internal sealed class FakeMandEServiceRepository : IMandEServiceRepository
     public Task UpdateRecordAsync(MandERecord record) => Task.CompletedTask;
 
     public Task<List<MandERecord>> GetRecordByDatasetAsync(long datasetId, ListQueryParams query)
-        => Task.FromResult(Records.Where(record => record.MandEDatasetId == datasetId).ToList());
+        => Task.FromResult(Records.Where(record =>
+            record.MandEDatasetId == datasetId &&
+            record.BelongToBusinessCode == query.businessCode &&
+            (string.IsNullOrWhiteSpace(query.organizationCode) ||
+             record.OrganizationCode == query.organizationCode)).ToList());
 
     public Task<List<MandEDataFieldDefinition>> GetFieldByDatasetAsync(long datasetId)
         => Task.FromResult(Fields.Where(field => field.MandEDatasetId == datasetId).ToList());
@@ -121,7 +125,11 @@ internal sealed class FakeMandEServiceRepository : IMandEServiceRepository
 
     public Task<MandERecord> GetRecordByIdAsync(ListQueryParams query)
     {
-        var record = Records.FirstOrDefault(candidate => candidate.Id == query.Id);
+        var record = Records.FirstOrDefault(candidate =>
+            candidate.Id == query.Id &&
+            candidate.BelongToBusinessCode == query.businessCode &&
+            (string.IsNullOrWhiteSpace(query.organizationCode) ||
+             candidate.OrganizationCode == query.organizationCode));
         return Task.FromResult(record!);
     }
 }
