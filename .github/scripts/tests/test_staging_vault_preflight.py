@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SCRIPT_DIR))
-
-import staging_vault_preflight as vault  # noqa: E402
+MODULE_PATH = SCRIPT_DIR / "staging-vault-preflight.py"
+SPEC = importlib.util.spec_from_file_location("staging_vault_preflight", MODULE_PATH)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError("Unable to load the staging Vault preflight module")
+vault = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(vault)
 
 
 class FakeResponse:
