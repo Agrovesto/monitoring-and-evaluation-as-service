@@ -25,9 +25,9 @@ public sealed class StartupReadinessHealthCheck : IHealthCheck
 
         if (state == Observability.StartupTracker.State.Failed)
         {
-            data["error"] = Observability.StartupTracker.LastError;
+            data["error"] = "Startup failed; inspect application logs.";
             return Task.FromResult(HealthCheckResult.Unhealthy(
-                "Startup failed: " + Observability.StartupTracker.LastError, data: data));
+                "Startup failed; inspect application logs.", data: data));
         }
 
         if (state != Observability.StartupTracker.State.Ready)
