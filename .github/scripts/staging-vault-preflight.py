@@ -122,10 +122,12 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
     for key in required_keys:
         from_vault = _secret_value(secret_data, key)
         from_environment = _runtime_value(values, key)
+        # Runtime environment variables are registered after the Vault provider
+        # and therefore have higher precedence in the application.
         available = (
-            from_vault
-            if isinstance(from_vault, str) and from_vault.strip()
-            else from_environment
+            from_environment
+            if isinstance(from_environment, str) and from_environment.strip()
+            else from_vault
         )
         if not isinstance(available, str) or not available.strip():
             missing.append(key)
@@ -134,6 +136,12 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
         raise VaultPreflightError(
             "Required application configuration is missing from the Vault KV secret "
             "and runtime environment: " + ", ".join(missing)
+        )
+
+    jwt_key = _runtime_value(values, "Jwt:Key") or _secret_value(secret_data, "Jwt:Key")
+    if not isinstance(jwt_key, str) or len(jwt_key.encode("utf-8")) < 32:
+        raise VaultPreflightError(
+            "JWT configuration key Jwt:Key must contain at least 32 UTF-8 bytes for HS256."
         )
 
 def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
