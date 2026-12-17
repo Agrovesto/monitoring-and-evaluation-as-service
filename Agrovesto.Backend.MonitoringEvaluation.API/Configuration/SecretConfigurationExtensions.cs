@@ -32,9 +32,10 @@ public static class SecretConfigurationExtensions
                 continue;
             }
 
-            // IConfiguration has no HasKey member; probing the value gives the same
-            // answer (a present-but-empty secret still wins over the base config).
-            if (configuration[key] is null)
+            // Treat empty appsettings placeholders as unset so Vault can provide
+            // real values (for example CorsOrigins or an OTLP endpoint). Non-empty
+            // environment/command-line values remain authoritative.
+            if (string.IsNullOrWhiteSpace(configuration[key]))
             {
                 overlay[key] = value;
             }
