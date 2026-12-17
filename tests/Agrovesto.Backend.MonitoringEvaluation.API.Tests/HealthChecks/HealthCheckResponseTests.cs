@@ -35,9 +35,13 @@ public sealed class HealthCheckResponseTests
         var json = System.Text.Json.JsonSerializer.Serialize(payload);
 
         Assert.Contains("monitoring-evaluation", json);
-        Assert.Contains("uptime_seconds", json);
+        Assert.Contains("uptimeSeconds", json);
+        Assert.Contains("totalDurationMs", json);
+        Assert.Contains("ready", json);
         Assert.Contains("sql-server", json);
-        Assert.Contains("database", json);
+        Assert.DoesNotContain("db-1", json);
+        Assert.DoesNotContain("data", json);
+        Assert.DoesNotContain("tags", json);
     }
 
     [Fact]
@@ -61,5 +65,6 @@ public sealed class HealthCheckResponseTests
 
         var checks = Assert.IsType<Dictionary<string, HealthCheckEndpoint.HealthCheckSummaryEntry>>(summary["checks"]);
         Assert.Equal("Healthy", checks["sql-server"].Status);
+        Assert.True(checks["sql-server"].DurationMs >= 0);
     }
 }
