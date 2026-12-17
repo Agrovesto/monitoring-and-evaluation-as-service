@@ -132,6 +132,11 @@ internal static class TelemetryRegistration
                         o.RecordException = true;
                         o.FilterHttpRequestMessage = _ => true;
                     })
+                    .AddSqlClientInstrumentation(o =>
+                    {
+                        o.SetDbStatementForText = false;
+                        o.RecordException = true;
+                    })
                     .AddSource(MonevalTelemetry.ActivitySourceName)
                     .AddSource("Agrovesto.Backend.*");
 
@@ -162,6 +167,7 @@ internal static class TelemetryRegistration
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
+                    .AddProcessInstrumentation()
                     .AddMeter("Microsoft.AspNetCore.Hosting")
                     .AddMeter("Microsoft.AspNetCore.Server.Kestrel")
                     .AddMeter(MonevalTelemetry.MeterName);
