@@ -80,7 +80,7 @@ jobs:
               settings = json.load(stream)["Vault"]
           assert settings["Uri"] == "", "Staging Vault URI must come from VAULT_ADDR"
           assert settings["MountPoint"] == "kv"
-          assert settings["SecretPath"] == "moneval/staging/appsetting"
+          assert settings["SecretPath"] == "moneval/staging/appsettings"
           assert settings["FailOnError"] is True
           PY
           echo "Moneval deployment and Vault configuration assertions passed."
