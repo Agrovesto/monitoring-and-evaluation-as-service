@@ -36,6 +36,8 @@ internal sealed class MandEManagerHarness
             .UseInMemoryDatabase($"moneval-tests-{Guid.NewGuid():N}")
             .Options);
 
+        if (businessExists)
+        {
         context.Businesses.Add(new Business
         {
             BusinessId = 1,
@@ -69,10 +71,19 @@ internal sealed class MandEManagerHarness
             {
                 UserId = "user-42",
                 BusinessCode = "BIZ-001",
+                OrganizationCode = "ORG-7",
+                CompanyName = "Test Organization 7",
+                IsActive = true
+            },
+            new Organization
+            {
+                UserId = "user-42",
+                BusinessCode = "BIZ-001",
                 OrganizationCode = "ORG-9",
                 CompanyName = "Test Organization 9",
                 IsActive = true
             });
+        }
 
         context.SaveChanges();
 
