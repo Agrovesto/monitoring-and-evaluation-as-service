@@ -32,9 +32,8 @@
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageReference Include="Serilog.Sinks.OpenTelemetry" Version="4.3.0" />
 
-    <!-- OpenTelemetry: traces + metrics over OTLP.
-         Keep the core SDK, exporters and instrumentation packages aligned on the
-         supported 1.22.0 line for this net10.0 service. -->
+    <!-- OpenTelemetry 1.22.0 is a stable, supported release for this net10.0
+         service. Keep core, exporters and instrumentation packages aligned. -->
     <PackageReference Include="OpenTelemetry" Version="1.22.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
