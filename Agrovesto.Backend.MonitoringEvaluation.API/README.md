@@ -13,7 +13,7 @@ Monitoring & Evaluation microservice. Exposes dataset/field/record/chart managem
 
 ```bash
 # 1. SDK must match global.json exactly
-dotnet --version   # 8.0.423
+dotnet --version   # 10.0.405
 
 # 2. Required values — Vault is off in Development, so supply these locally
 export NOMAOS_ConnectionStrings__DefaultConnection='Server=localhost;Database=nomaos;User Id=sa;Password=...;TrustServerCertificate=True'
