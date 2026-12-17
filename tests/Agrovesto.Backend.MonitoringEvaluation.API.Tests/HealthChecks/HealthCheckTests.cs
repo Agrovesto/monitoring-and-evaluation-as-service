@@ -106,7 +106,7 @@ public sealed class HealthCheckTests
         var result = await check.CheckHealthAsync(Context("vault"));
 
         Assert.Equal(HealthStatus.Healthy, result.Status);
-        Assert.Contains("moneval/staging/appsettingss", result.Description);
+        Assert.Contains("moneval/staging/appsettings", result.Description);
         Assert.Equal(7, result.Data["secret_count"]);
     }
 
