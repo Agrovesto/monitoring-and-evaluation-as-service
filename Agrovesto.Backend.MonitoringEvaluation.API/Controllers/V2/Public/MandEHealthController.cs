@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Authorization;
 using OpenTelemetry.Metrics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Controllers.V2.Public;
 
@@ -21,7 +20,6 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Controllers.V2.Public;
 [Produces("application/json")]
 public sealed class MandEHealthController(
     HealthCheckService healthCheckService,
-    IOptions<ProbeOptions> probeOptions,
     ILogger<MandEHealthController> logger) : ControllerBase
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
@@ -71,7 +69,6 @@ public sealed class MandEHealthController(
             });
         }
 
-        var options = probeOptions.Value;
         var report = await RunAsync(registration =>
             registration.Tags.Contains(ProbeOptions.DatabaseTag)
             || registration.Tags.Contains(ProbeOptions.SecretsTag)
