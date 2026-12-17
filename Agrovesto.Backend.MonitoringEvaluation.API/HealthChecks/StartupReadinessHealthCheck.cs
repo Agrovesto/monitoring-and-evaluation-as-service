@@ -4,7 +4,7 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 
 /// <summary>
 /// Startup probe: healthy only once the host has finished booting (configuration loaded,
-/// migrations verified, request pipeline built). Used by orchestrators to wait before
+/// host services initialized, request pipeline built). Used by orchestrators to wait before
 /// routing traffic, and reported separately so a failed boot is visible even when the
 /// process is still alive.
 /// </summary>
