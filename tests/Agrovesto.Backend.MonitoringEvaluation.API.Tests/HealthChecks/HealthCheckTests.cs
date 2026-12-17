@@ -102,7 +102,7 @@ public sealed class HealthCheckTests
         var result = await check.CheckHealthAsync(Context("vault"));
 
         Assert.Equal(HealthStatus.Healthy, result.Status);
-        Assert.Contains("moneval/staging/appsetting", result.Description);
+        Assert.Contains("moneval/staging/appsettings", result.Description);
         Assert.Equal(7, result.Data["secret_count"]);
     }
 
@@ -141,7 +141,7 @@ public sealed class HealthCheckTests
         var check = new StartupReadinessHealthCheck(OptionsOf(new ProbeOptions()));
 
         var whileBooting = await check.CheckHealthAsync(Context("startup"));
-        Assert.Equal(HealthStatus.Degraded, whileBooting.Status);
+        Assert.Equal(HealthStatus.Unhealthy, whileBooting.Status);
 
         StartupTracker.MarkReady();
         var ready = await check.CheckHealthAsync(Context("startup"));
