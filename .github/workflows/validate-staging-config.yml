@@ -81,6 +81,8 @@ jobs:
           grep -Fq -- '--mount "type=bind,src=$RUNTIME_ENV_FILE,dst=/runtime.env,readonly"' .github/scripts/staging-deploy.sh
           grep -Fq -- 'python /staging-vault-preflight.py --env-file /runtime.env' .github/scripts/staging-deploy.sh
           grep -Fq 'VaultAppRoleCredentialDecoder.DecodeBase64' Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs
+          grep -Fq '[Authorize]' Shared/Agrovesto.Backend.API/Controllers/V2/Public/MandEController.cs
+          grep -Fq '[AllowAnonymous]' Agrovesto.Backend.MonitoringEvaluation.API/Controllers/V2/Public/MandEHealthController.cs
           ! grep -Eq 'input-api|input_api|5013|5014|agrovesto-dev-input' .github/workflows/staging.yml .github/scripts/staging-deploy.sh
           python3 - <<'PY'
           import json
