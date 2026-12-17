@@ -1,8 +1,10 @@
+using System.Data;
 using Amazon.SimpleNotificationService;
 using Amazon.SimpleNotificationService.Model;
 using Agrovesto.Backend.Infrastructure.DB;
 using Agrovesto.Backend.Infrastructure.Logic.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -42,6 +44,20 @@ public sealed class SnsOutboxDispatcher(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<DataContext>();
+
+        // Blue/green slots and ECS replicas can all run this worker against the same
+        // database. Serialize dispatch per source so two live instances do not publish
+        // the same pending rows at the same time.
+        await using var transaction = await context.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted, cancellationToken);
+
+        if (!await TryAcquireSourceLockAsync(context, options.Value.Source, cancellationToken))
+        {
+            logger.LogDebug("Another outbox dispatcher owns the lock for source {Source}", options.Value.Source);
+            await transaction.RollbackAsync(cancellationToken);
+            return;
+        }
+
         var messages = await context.OutboxMessages
             .Where(message => !message.IsProcessed && message.Source == options.Value.Source)
             .OrderBy(message => message.CreatedOn)
@@ -77,5 +93,33 @@ public sealed class SnsOutboxDispatcher(
         }
 
         await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task<bool> TryAcquireSourceLockAsync(
+        DataContext context,
+        string source,
+        CancellationToken cancellationToken)
+    {
+        await using var command = context.Database.GetDbConnection().CreateCommand();
+        command.Transaction = context.Database.CurrentTransaction?.GetDbTransaction();
+        command.CommandType = CommandType.Text;
+        command.CommandText = """
+            DECLARE @lockResult int;
+            EXEC @lockResult = sys.sp_getapplock
+                @Resource = @resource,
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 0;
+            SELECT @lockResult;
+            """;
+
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "@resource";
+        parameter.Value = $"Agrovesto.Outbox.Dispatcher.{source}";
+        command.Parameters.Add(parameter);
+
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is not null && Convert.ToInt32(result) >= 0;
     }
 }
