@@ -106,8 +106,7 @@ internal sealed class MandEManagerHarness
             organizationCode = organizationCode,
             UserId = "user-42",
             PageNumber = 1,
-            PageSize = 10,
-            Id = 1
+            PageSize = 10
         };
 
     public static MandEDataFieldDefinition Field(string key, string type = "text", bool required = false,
