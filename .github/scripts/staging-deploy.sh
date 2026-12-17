@@ -819,9 +819,13 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
 
   DATA_PROTECTION_DIR="$NOMAOS_STATE_DIR/state/$APP_NAME/data-protection"
 
-  mkdir -p     "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"     "$DATA_PROTECTION_DIR"
+  mkdir -p \
+    "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET" \
+    "$DATA_PROTECTION_DIR"
 
-  chown 1654:1654     "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"     "$DATA_PROTECTION_DIR"
+  chown 1654:1654 "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET"
+  chown -R 1654:1654 "$DATA_PROTECTION_DIR"
+  chmod 700 "$DATA_PROTECTION_DIR"
 
   # Mark candidate for cleanup before creation.
   CANDIDATE_CREATED=true
