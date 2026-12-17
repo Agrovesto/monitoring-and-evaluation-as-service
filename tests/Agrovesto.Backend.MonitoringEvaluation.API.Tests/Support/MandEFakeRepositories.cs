@@ -219,8 +219,15 @@ internal sealed class FakeActivityEntryRepository : IActivityEntryRepository
         => Task.FromResult(Entries.Where(entry => entry.FarmerUserId == farmerUserId).ToList());
 
     public Task<List<MandEFarmActivity>> GetMandELogsAsync(ListQueryParams args)
-        => Task.FromResult(Entries.ToList());
+        => Task.FromResult(Entries.Where(entry =>
+            entry.BelongToBusinessCode == args.businessCode &&
+            (string.IsNullOrWhiteSpace(args.organizationCode) ||
+             entry.OrganizationCode == args.organizationCode)).ToList());
 
     public Task<List<MandEFarmActivity>> GetMandELogsAsync(long subActivityId, ListQueryParams args)
-        => Task.FromResult(Entries.Where(entry => entry.MandESubActivityId == subActivityId).ToList());
+        => Task.FromResult(Entries.Where(entry =>
+            entry.MandESubActivityId == subActivityId &&
+            entry.BelongToBusinessCode == args.businessCode &&
+            (string.IsNullOrWhiteSpace(args.organizationCode) ||
+             entry.OrganizationCode == args.organizationCode)).ToList());
 }
