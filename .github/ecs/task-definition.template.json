@@ -30,7 +30,7 @@
         { "name": "Vault__ServiceName", "value": "moneval" },
         { "name": "Vault__MountPoint", "value": "kv" },
         { "name": "Vault__SecretPath", "value": "kv/moneval/prod/appsetting" },
-        { "name": "OTEL_SERVICE_NAME", "value": "moneval" },
+        { "name": "OTEL_SERVICE_NAME", "value": "monitoring-evaluation" },
         { "name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": "__PROD_OTEL_EXPORTER_OTLP_ENDPOINT__" },
         { "name": "OTEL_EXPORTER_OTLP_PROTOCOL", "value": "__PROD_OTEL_EXPORTER_OTLP_PROTOCOL__" },
         { "name": "OTEL_TRACES_SAMPLER", "value": "parentbased_traceidratio" },
