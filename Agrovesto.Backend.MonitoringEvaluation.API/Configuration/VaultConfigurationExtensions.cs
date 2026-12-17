@@ -8,7 +8,7 @@ using VaultSharp.V1.AuthMethods.Token;
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
 /// <summary>
-/// Loads secrets from HashiCorp Vault (KV v1/v2) into <see cref="IConfiguration"/> before the
+/// Loads secrets from HashiCorp Vault KV v2 into <see cref="IConfiguration"/> before the
 /// rest of the host is built.
 ///
 /// Precedence, highest wins:
@@ -283,7 +283,7 @@ public static class RequiredKeyValidator
         {
             throw new VaultConfigurationException(
                 "Required configuration keys are missing: " + string.Join(", ", missing) +
-                ". Check the Vault secret (kv/moneval/<env>/appsetting) or the NOMAOS_ environment variables.");
+                ". Check the Vault secret (kv/moneval/<env>/appsettings) or the NOMAOS_ environment variables.");
         }
     }
 }
