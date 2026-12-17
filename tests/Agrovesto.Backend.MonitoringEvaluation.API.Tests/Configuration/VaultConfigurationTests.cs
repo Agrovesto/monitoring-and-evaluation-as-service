@@ -22,7 +22,7 @@ public sealed class VaultConfigurationTests
             RoleId = "cm9sZS1pZA==",
             SecretId = "c2VjcmV0LWlk",
             MountPoint = "kv",
-            SecretPath = "moneval/staging/appsettings",
+            SecretPath = "moneval/staging/appsettingss",
             KvVersion = 2,
             FailOnError = true,
             HealthCacheSeconds = 45,
@@ -171,9 +171,9 @@ public sealed class VaultConfigurationTests
     }
 
     [Theory]
-    [InlineData("moneval/staging/appsetting", "moneval/staging/appsetting")]
+    [InlineData("moneval/staging/appsettings", "moneval/staging/appsettings")]
     [InlineData("/moneval/dev/appsetting", "moneval/dev/appsetting")]
-    [InlineData("kv/moneval/prod/appsetting", "moneval/prod/appsetting")]
+    [InlineData("kv/moneval/prod/appsettings", "moneval/prod/appsetting")]
     public void SecretPath_NeverDoubleMountsTheMountPoint(string configured, string expected)
     {
         // Mirrors the normalisation in VaultConfigurationExtensions.ReadSecretAsync.
@@ -194,7 +194,7 @@ public sealed class VaultConfigurationTests
         try
         {
             Environment.SetEnvironmentVariable("VAULT_ADDR", "https://vault.example:8200");
-            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsetting" };
+            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsettings" };
 
             VaultConfigurationExtensions.ApplyEnvironmentOverrides(options);
 
