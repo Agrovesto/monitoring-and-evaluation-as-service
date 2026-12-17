@@ -68,6 +68,8 @@ for writer in writer_files:
     content = writer.read_text(encoding="utf-8", errors="replace")
     for field in ("totalDurationMs", "uptimeSeconds", "durationMs", "ready", "timestamp"):
         require(field in content, f"{writer.relative_to(ROOT)} is missing common health field {field}")
+    require("entry.Value.Data" not in content, f"{writer.relative_to(ROOT)} must not serialize health-check data")
+    require("Exception.Message" not in content, f"{writer.relative_to(ROOT)} must not serialize exception messages")
 require(any(token in source_text for token in ("JsonFormatter", "SafeJsonFormatter", "OpenTelemetryEnabled")),
         "Structured JSON/OTLP log pipeline is missing")
 
