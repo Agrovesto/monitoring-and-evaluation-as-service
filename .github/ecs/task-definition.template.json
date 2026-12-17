@@ -1,7 +1,9 @@
 {
   "family": "__PROD_ECS_TASK_FAMILY__",
   "networkMode": "awsvpc",
-  "requiresCompatibilities": ["FARGATE"],
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
   "cpu": "512",
   "memory": "1024",
   "executionRoleArn": "__ECS_EXECUTION_ROLE_ARN__",
@@ -22,34 +24,82 @@
         }
       ],
       "environment": [
-        { "name": "ASPNETCORE_ENVIRONMENT", "value": "Production" },
-        { "name": "ASPNETCORE_HTTP_PORTS", "value": "8080" },
-        { "name": "HEALTHCHECK_PORT", "value": "8080" },
-        { "name": "AWS_REGION", "value": "__AWS_REGION__" },
-        { "name": "Vault__Enabled", "value": "true" },
-        { "name": "Vault__ServiceName", "value": "moneval" },
-        { "name": "Vault__MountPoint", "value": "kv" },
-        { "name": "Vault__SecretPath", "value": "kv/moneval/prod/appsetting" },
-        { "name": "OTEL_SERVICE_NAME", "value": "moneval" },
-        { "name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": "__PROD_OTEL_EXPORTER_OTLP_ENDPOINT__" },
-        { "name": "OTEL_EXPORTER_OTLP_PROTOCOL", "value": "__PROD_OTEL_EXPORTER_OTLP_PROTOCOL__" },
-        { "name": "OTEL_TRACES_SAMPLER", "value": "parentbased_traceidratio" },
-        { "name": "OTEL_TRACES_SAMPLER_ARG", "value": "__PROD_OTEL_TRACE_SAMPLING_RATIO__" }
+        {
+          "name": "ASPNETCORE_ENVIRONMENT",
+          "value": "Production"
+        },
+        {
+          "name": "ASPNETCORE_HTTP_PORTS",
+          "value": "8080"
+        },
+        {
+          "name": "HEALTHCHECK_PORT",
+          "value": "8080"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "__AWS_REGION__"
+        },
+        {
+          "name": "Vault__Enabled",
+          "value": "true"
+        },
+        {
+          "name": "Vault__ServiceName",
+          "value": "moneval"
+        },
+        {
+          "name": "Vault__MountPoint",
+          "value": "kv"
+        },
+        {
+          "name": "Vault__SecretPath",
+          "value": "moneval/prod/appsettings"
+        },
+        {
+          "name": "OTEL_SERVICE_NAME",
+          "value": "moneval"
+        },
+        {
+          "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+          "value": "__PROD_OTEL_EXPORTER_OTLP_ENDPOINT__"
+        },
+        {
+          "name": "OTEL_EXPORTER_OTLP_PROTOCOL",
+          "value": "__PROD_OTEL_EXPORTER_OTLP_PROTOCOL__"
+        },
+        {
+          "name": "OTEL_TRACES_SAMPLER",
+          "value": "parentbased_traceidratio"
+        },
+        {
+          "name": "OTEL_TRACES_SAMPLER_ARG",
+          "value": "__PROD_OTEL_TRACE_SAMPLING_RATIO__"
+        }
       ],
       "secrets": [
-        { "name": "VAULT_ADDR", "valueFrom": "__PROD_VAULT_ADDR_SECRET_ARN__" },
-        { "name": "VAULT_ROLE_ID", "valueFrom": "__PROD_VAULT_ROLE_ID_SECRET_ARN__" },
-        { "name": "VAULT_SECRET_ID", "valueFrom": "__PROD_VAULT_SECRET_ID_SECRET_ARN__" }
+        {
+          "name": "VAULT_ADDR",
+          "valueFrom": "__PROD_VAULT_ADDR_SECRET_ARN__"
+        },
+        {
+          "name": "VAULT_ROLE_ID",
+          "valueFrom": "__PROD_VAULT_ROLE_ID_SECRET_ARN__"
+        },
+        {
+          "name": "VAULT_SECRET_ID",
+          "valueFrom": "__PROD_VAULT_SECRET_ID_SECRET_ARN__"
+        }
       ],
       "healthCheck": {
         "command": [
           "CMD-SHELL",
-          "curl --fail --silent --max-time 4 http://127.0.0.1:8080/health/live || exit 1"
+          "curl --noproxy '*' --fail --silent --show-error --max-time 4 http://127.0.0.1:8080/health/ready || exit 1"
         ],
         "interval": 30,
         "timeout": 5,
         "retries": 3,
-        "startPeriod": 60
+        "startPeriod": 120
       },
       "logConfiguration": {
         "logDriver": "awslogs",
