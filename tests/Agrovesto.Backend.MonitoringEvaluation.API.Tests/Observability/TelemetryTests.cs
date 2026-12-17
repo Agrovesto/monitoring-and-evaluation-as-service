@@ -46,6 +46,45 @@ public sealed class TelemetryTests
     }
 
     [Fact]
+    public void ResolveExporterSettings_StandardOtlpEnvironmentValuesOverrideAppsettings()
+    {
+        var configuration = TestConfiguration.With(
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://alloy:4318"),
+            ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"),
+            ("OTEL_EXPORTER_OTLP_HEADERS", "x-api-key=runtime-token"));
+        var options = new TelemetryOptions
+        {
+            Endpoint = "http://json-config:4317",
+            Protocol = OtlpExportProtocol.Grpc,
+            Headers = "x-api-key=json-token"
+        };
+
+        var resolved = TelemetryRegistration.ResolveExporterSettings(configuration, options);
+
+        Assert.Equal("http://alloy:4318", resolved.Endpoint);
+        Assert.Equal(OtlpExportProtocol.HttpProtobuf, resolved.Protocol);
+        Assert.Equal("x-api-key=runtime-token", resolved.Headers);
+    }
+
+    [Fact]
+    public void ResolveExporterSettings_UsesAppsettingsWhenStandardEnvironmentIsAbsent()
+    {
+        var configuration = TestConfiguration.Empty();
+        var options = new TelemetryOptions
+        {
+            Endpoint = "http://collector:4317",
+            Protocol = OtlpExportProtocol.Grpc,
+            Headers = "x-api-key=config-token"
+        };
+
+        var resolved = TelemetryRegistration.ResolveExporterSettings(configuration, options);
+
+        Assert.Equal(options.Endpoint, resolved.Endpoint);
+        Assert.Equal(OtlpExportProtocol.Grpc, resolved.Protocol);
+        Assert.Equal(options.Headers, resolved.Headers);
+    }
+
+    [Fact]
     public void AddMonevalObservability_RespectsDisabledSwitch()
     {
         var configuration = TestConfiguration.With(("OpenTelemetry:Enabled", "false"));
