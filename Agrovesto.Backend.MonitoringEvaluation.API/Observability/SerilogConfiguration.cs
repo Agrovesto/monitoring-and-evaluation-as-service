@@ -3,7 +3,7 @@ using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry;
-using Serilog.Sinks.SystemConsole.Themes;
+using Serilog.Formatting.Json;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 
@@ -163,12 +163,7 @@ internal static class ObservabilityExtensions
 
             if (options.ConsoleEnabled)
             {
-                configuration.WriteTo.Console(
-                    outputTemplate: options.ConsoleMode == SerilogConsoleMode.Compact
-                        ? "{Timestamp:HH:mm:ss} {Level:u3} {Message:lj}{NewLine}{Exception}"
-                        : "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} " +
-                          "{Properties:j}{NewLine}{Exception}",
-                    theme: AnsiConsoleTheme.Code);
+                configuration.WriteTo.Console(new JsonFormatter(renderMessage: true));
             }
 
             if (options.FileEnabled)
