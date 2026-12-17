@@ -70,6 +70,7 @@ jobs:
           grep -Fq "BLUE_PORT: '5015'" .github/workflows/staging.yml
           grep -Fq "GREEN_PORT: '5016'" .github/workflows/staging.yml
           grep -Fq 'UPSTREAM_NAME="moneval_api"' .github/scripts/staging-deploy.sh
+          grep -Fq -- '--env "AWS_REGION=$AWS_REGION"' .github/scripts/staging-deploy.sh
           grep -Fq 'READY_PATH="/health/ready"' .github/scripts/staging-deploy.sh
           grep -Fq 'LIVE_PATH="/health/live"' .github/scripts/staging-deploy.sh
           grep -Fq -- '--env "GIT_SHA=$COMMIT_SHA"' .github/scripts/staging-deploy.sh
@@ -93,7 +94,7 @@ jobs:
           with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json", encoding="utf-8") as stream:
               base_settings = json.load(stream)
           assert base_settings["Vault"]["RequiredKeys"] == (
-              "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
+              "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn"
           )
 
           with open(".github/ecs/task-definition.template.json", encoding="utf-8") as stream:
