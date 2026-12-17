@@ -209,13 +209,13 @@ namespace Agrovesto.Backend.Infrastructure.V2.Internal
                 if (userProfile == null)
                     return (false, "User not found", null);
 
-                if(request.BVN.IsNullOrEmpty() is false)
+                if (!string.IsNullOrWhiteSpace(request.BVN)
+                    && string.IsNullOrWhiteSpace(userProfile.BVN))
                 {
-                    if (userProfile.BVN.IsNullOrEmpty())
-                    {
-                        userProfile.BVN = request.BVN;
-                        await _onboardingRepository.UpdateUserDetails(new OnboardingRequestModel() { Bvn = request.BVN}, new OnBoardingArgs() { UserId = args.UserId });
-                    }
+                    userProfile.BVN = request.BVN;
+                    await _onboardingRepository.UpdateUserDetails(
+                        new OnboardingRequestModel { Bvn = request.BVN },
+                        new OnBoardingArgs { UserId = args.UserId });
                 }
 
 
