@@ -22,7 +22,7 @@ public sealed class VaultConfigurationTests
             RoleId = "cm9sZS1pZA==",
             SecretId = "c2VjcmV0LWlk",
             MountPoint = "kv",
-            SecretPath = "moneval/staging/appsettingss",
+            SecretPath = "moneval/staging/appsettings",
             KvVersion = 2,
             FailOnError = true,
             HealthCacheSeconds = 45,
