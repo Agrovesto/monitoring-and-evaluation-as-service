@@ -266,4 +266,51 @@ public sealed class VaultConfigurationTests
         Assert.True(provider.TryGet("Jwt:Key", out var after));
         Assert.Equal("v2", after);
     }
+
+    [Fact]
+    public void VaultAppRoleCredentialDecoder_DecodesBase64Utf8Credential()
+    {
+        const string expected = "moneval-staging-role-id";
+        var encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(expected));
+
+        var decoded = VaultAppRoleCredentialDecoder.DecodeBase64(encoded, "VAULT_ROLE_ID");
+
+        Assert.Equal(expected, decoded);
+    }
+
+    [Fact]
+    public void VaultAppRoleCredentialDecoder_RejectsMalformedBase64WithoutExposingValue()
+    {
+        const string settingName = "VAULT_SECRET_ID";
+        const string invalidValue = "not-a-valid-base64-value!";
+
+        var exception = Assert.Throws<VaultConfigurationException>(() =>
+            VaultAppRoleCredentialDecoder.DecodeBase64(invalidValue, settingName));
+
+        Assert.Contains(settingName, exception.Message);
+        Assert.DoesNotContain(invalidValue, exception.Message);
+    }
+
+    [Fact]
+    public void VaultAppRoleCredentialDecoder_RejectsEmptyDecodedCredential()
+    {
+        var encoded = Convert.ToBase64String(Array.Empty<byte>());
+
+        var exception = Assert.Throws<VaultConfigurationException>(() =>
+            VaultAppRoleCredentialDecoder.DecodeBase64(encoded, "VAULT_ROLE_ID"));
+
+        Assert.Contains("empty", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void VaultAppRoleCredentialDecoder_RejectsInvalidUtf8()
+    {
+        var encoded = Convert.ToBase64String([0xC3, 0x28]);
+
+        var exception = Assert.Throws<VaultConfigurationException>(() =>
+            VaultAppRoleCredentialDecoder.DecodeBase64(encoded, "VAULT_SECRET_ID"));
+
+        Assert.Contains("UTF-8", exception.Message);
+    }
+
 }
