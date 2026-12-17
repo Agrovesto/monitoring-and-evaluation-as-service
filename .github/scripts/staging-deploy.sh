@@ -830,9 +830,15 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   docker create \
     --name "$TARGET_CONTAINER" \
     --restart unless-stopped \
+    --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --pids-limit 256 \
     --publish "127.0.0.1:${TARGET_PORT}:${TARGET_PORT}" \
     --network nomaos_edge \
     --env-file "$RUNTIME_ENV_FILE" \
+    --env "AWS_REGION=$AWS_REGION" \
     --env "ASPNETCORE_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "DOTNET_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "ASPNETCORE_URLS=http://+:${TARGET_PORT}" \
