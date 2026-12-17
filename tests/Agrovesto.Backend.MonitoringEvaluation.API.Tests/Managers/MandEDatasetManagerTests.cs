@@ -32,6 +32,54 @@ public sealed class MandEDatasetManagerTests
     }
 
     [Fact]
+    public async Task GetDatasetsAsync_AllowsActiveWorkerOnlyWithinAssignedOrganization()
+    {
+        var harness = new MandEManagerHarness();
+        harness.Context.BusinessWorkers.Add(new BusinessWorker
+        {
+            UserId = "worker-1",
+            BusinessId = 1,
+            OrganizationCode = "ORG-1",
+            IsActive = true
+        });
+        harness.Context.SaveChanges();
+
+        harness.Repository.SeedDataset(new MandEDataset
+        {
+            Id = 41,
+            Name = "Organization 1 dataset",
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
+
+        var query = MandEManagerHarness.Query(organizationCode: "ORG-1");
+        query.UserId = "worker-1";
+        var datasets = await harness.Manager.GetDatasetsAsync(query);
+
+        Assert.Single(datasets);
+    }
+
+    [Fact]
+    public async Task GetDatasetsAsync_RejectsWorkerFromDifferentOrganization()
+    {
+        var harness = new MandEManagerHarness();
+        harness.Context.BusinessWorkers.Add(new BusinessWorker
+        {
+            UserId = "worker-1",
+            BusinessId = 1,
+            OrganizationCode = "ORG-1",
+            IsActive = true
+        });
+        harness.Context.SaveChanges();
+
+        var query = MandEManagerHarness.Query(organizationCode: "ORG-9");
+        query.UserId = "worker-1";
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => harness.Manager.GetDatasetsAsync(query));
+    }
+
+    [Fact]
     public async Task CreateDatasetAsync_PersistsDatasetWithOwnerAndTenant()
     {
         var harness = new MandEManagerHarness();
