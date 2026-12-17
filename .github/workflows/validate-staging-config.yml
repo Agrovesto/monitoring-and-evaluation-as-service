@@ -101,6 +101,10 @@ jobs:
           container = next(item for item in task["containerDefinitions"] if item["name"] == "moneval")
           environment = {item["name"]: item["value"] for item in container["environment"]}
           assert environment["Vault__SecretPath"] == "moneval/prod/appsettings"
+          with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Production.json", encoding="utf-8") as stream:
+              production_vault = json.load(stream)["Vault"]
+          assert production_vault["Uri"] == "", "Production Vault URI must come from the VAULT_ADDR task secret"
+          assert production_vault["SecretPath"] == "moneval/prod/appsettings"
           assert "/health/ready" in container["healthCheck"]["command"][1]
           PY
           echo "Moneval deployment and Vault configuration assertions passed."
