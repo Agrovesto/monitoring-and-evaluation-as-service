@@ -209,9 +209,9 @@ namespace Agrovesto.Backend.Infrastructure.V2.Internal
                 if (userProfile == null)
                     return (false, "User not found", null);
 
-                if(request.BVN.IsNullOrEmpty() is false)
+                if (!string.IsNullOrEmpty(request.BVN))
                 {
-                    if (userProfile.BVN.IsNullOrEmpty())
+                    if (string.IsNullOrEmpty(userProfile.BVN))
                     {
                         userProfile.BVN = request.BVN;
                         await _onboardingRepository.UpdateUserDetails(new OnboardingRequestModel() { Bvn = request.BVN}, new OnBoardingArgs() { UserId = args.UserId });
