@@ -21,13 +21,12 @@ public sealed class HealthCheckTests
         Registration = new HealthCheckRegistration(name, Mock.Of<IHealthCheck>(), null, null)
     };
 
-    private static DatabaseConnectivityHealthCheck DbCheck(bool degradedOnFailure = false)
+    private static DatabaseConnectivityHealthCheck DbCheck()
     {
         // No DataContext registered -> the probe catches the failure and reports it.
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
         return new DatabaseConnectivityHealthCheck(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            OptionsOf(new ProbeOptions { DatabaseFailureIsDegraded = degradedOnFailure }),
             NullLogger<DatabaseConnectivityHealthCheck>.Instance);
     }
 
@@ -40,14 +39,6 @@ public sealed class HealthCheckTests
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
         Assert.Contains("unreachable", result.Description, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task Database_CanDowngradeToDegraded()
-    {
-        var result = await DbCheck(degradedOnFailure: true).CheckHealthAsync(Context("database"));
-
-        Assert.Equal(HealthStatus.Degraded, result.Status);
     }
 
     // ---- Vault -----------------------------------------------------------------------
@@ -160,7 +151,8 @@ public sealed class HealthCheckTests
         var result = await check.CheckHealthAsync(Context("startup"));
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Contains("sealed", result.Description);
+        Assert.Contains("inspect application logs", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("sealed", result.Description);
     }
 
     // ---- Disk ------------------------------------------------------------------------
@@ -250,7 +242,6 @@ public sealed class HealthCheckTests
         Assert.True(options.Disk.Enabled);
         Assert.True(options.Outbox.Enabled);
         Assert.Equal(5, options.DatabaseTimeoutSeconds);
-        Assert.False(options.DatabaseFailureIsDegraded);
         Assert.True(options.Outbox.PendingThreshold > 0);
     }
 }
