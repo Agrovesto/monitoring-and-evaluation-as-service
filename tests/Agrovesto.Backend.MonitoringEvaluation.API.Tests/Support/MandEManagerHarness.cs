@@ -36,6 +36,46 @@ internal sealed class MandEManagerHarness
             .UseInMemoryDatabase($"moneval-tests-{Guid.NewGuid():N}")
             .Options);
 
+        context.Businesses.Add(new Business
+        {
+            BusinessId = 1,
+            BusinessCode = "BIZ-001",
+            BusinessCodeSignage = "TEST",
+            BusinessCodeSignageSalt = "TEST-SALT",
+            UserId = "user-42",
+            BusinessName = "Test Cooperative",
+            ContactEmail = "test@example.com",
+            BusinessEmail = "test@example.com",
+            PhoneNumber = "08000000000",
+            Address = "Test Address",
+            BusinessStatus = "Active",
+            Category = "Test",
+            KycCategory = "Test",
+            BusinessLogo = string.Empty,
+            IsActive = true,
+            IsSuspended = false
+        });
+
+        context.Organizations.AddRange(
+            new Organization
+            {
+                UserId = "user-42",
+                BusinessCode = "BIZ-001",
+                OrganizationCode = "ORG-1",
+                CompanyName = "Test Organization 1",
+                IsActive = true
+            },
+            new Organization
+            {
+                UserId = "user-42",
+                BusinessCode = "BIZ-001",
+                OrganizationCode = "ORG-9",
+                CompanyName = "Test Organization 9",
+                IsActive = true
+            });
+
+        context.SaveChanges();
+
         Manager = new MandEActivityManager(
             NullLogger<MandEActivityManager>.Instance,
             Mock.Of<IFarmerRepository>(),
@@ -54,7 +94,8 @@ internal sealed class MandEManagerHarness
             organizationCode = organizationCode,
             UserId = "user-42",
             PageNumber = 1,
-            PageSize = 10
+            PageSize = 10,
+            Id = 1
         };
 
     public static MandEDataFieldDefinition Field(string key, string type = "text", bool required = false,
