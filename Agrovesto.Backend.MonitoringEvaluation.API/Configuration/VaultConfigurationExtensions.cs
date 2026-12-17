@@ -295,7 +295,10 @@ public static class VaultAppRoleCredentialDecoder
 
     public static string DecodeBase64(string? encodedValue, string settingName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(settingName);
+        if (string.IsNullOrWhiteSpace(settingName))
+        {
+            throw new ArgumentException("A setting name is required.", nameof(settingName));
+        }
 
         if (string.IsNullOrWhiteSpace(encodedValue))
         {
