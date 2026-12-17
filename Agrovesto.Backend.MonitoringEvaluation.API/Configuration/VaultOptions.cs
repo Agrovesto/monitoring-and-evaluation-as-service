@@ -55,6 +55,15 @@ public sealed class VaultOptions
         (RequiredKeys ?? string.Empty)
         .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+    internal void EnsureSupportedKvVersion()
+    {
+        if (KvVersion != 2)
+        {
+            throw new VaultConfigurationException(
+                "Moneval requires a Vault KV v2 mount (Vault:KvVersion must be 2).");
+        }
+    }
+
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(Uri)
         && !string.IsNullOrWhiteSpace(SecretPath)
