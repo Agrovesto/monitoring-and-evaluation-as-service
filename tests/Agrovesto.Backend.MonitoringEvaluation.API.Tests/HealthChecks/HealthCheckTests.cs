@@ -102,7 +102,7 @@ public sealed class HealthCheckTests
         var result = await check.CheckHealthAsync(Context("vault"));
 
         Assert.Equal(HealthStatus.Healthy, result.Status);
-        Assert.Contains("moneval/staging/appsettings", result.Description);
+        Assert.Contains("moneval/staging/appsettingss", result.Description);
         Assert.Equal(7, result.Data["secret_count"]);
     }
 
@@ -110,7 +110,7 @@ public sealed class HealthCheckTests
     public async Task Vault_ReportsUnhealthyWhenRequiredKeyStillMissing()
     {
         var options = ConfiguredVault();
-        options.RequiredKeys = "Jwt:Key;ConnectionStrings:DefaultConnection";
+        options.RequiredKeys = "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection";
         OptionsTracker.Update(options, success: true, TimeSpan.FromMilliseconds(5), 2, null);
 
         var check = new VaultSecretAvailabilityHealthCheck(OptionsOf(options), TestConfiguration.Empty());
@@ -127,9 +127,9 @@ public sealed class HealthCheckTests
         Enabled = true,
         Uri = "https://vault.example:8200",
         MountPoint = "kv",
-        SecretPath = "moneval/staging/appsetting",
+        SecretPath = "moneval/staging/appsettings",
         Token = "token",
-        RequiredKeys = "Jwt:Key"
+        RequiredKeys = "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
     };
 
     // ---- Startup ---------------------------------------------------------------------
