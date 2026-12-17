@@ -15,6 +15,20 @@ All repositories also contain:
 - Test project: unit/integration and health/telemetry tests.
 - global.json, Dockerfile, .github/workflows, .github/ecs and .github/scripts: SDK/runtime and release contracts.
 
+## Shared API file-level comparison
+
+| Platform concern | M&E implementation | Wallet implementation | Onboarding implementation | Input implementation | Convergence action |
+|---|---|---|---|---|---|
+| Telemetry registration | API/Observability/TelemetryRegistration.cs | Shared API/Extensions/ObservabilityExtensions.cs | Shared API/Extensions/OpenTelemetryExtensions.cs | Shared API/Hosting/NomaosMicroserviceHost.cs (inline registration) | Keep one host-facing registration shape; standard resource attributes, ASP.NET/HTTP/SQL/Redis/runtime/process instrumentation, OTLP HTTP/protobuf and sampling config. |
+| Logging | API/Observability/SerilogConfiguration.cs; redaction policy and OTLP sink | Shared API/Extensions/ObservabilityExtensions.cs; Serilog console/file/optional CloudWatch | Shared API/Extensions/RequestLoggingExtensions.cs and OperationalLogging.cs; SafeJsonFormatter and field allowlist | Shared host configures Serilog JsonFormatter and ActivityTraceEnricher | JSON stdout, trace/span correlation, allowlist/redaction; Alloy filelog to Loki. Do not send secrets or raw request payloads. |
+| Business metrics | MonevalTelemetry | NomaosDiagnostics and ApiMetricsFilter | AppMetrics and operations meter | ApplicationUptime meter; business metrics still need extension | Keep service-specific counters/histograms but standardize Meter identity and bounded labels. |
+| Health registration | API/HealthChecks/* plus StartupTracker/health endpoint mapping | Shared API/Extensions/HealthCheckExtensions.cs and HealthChecks/* | Shared API/Extensions/HealthCheckExtensions.cs and HealthChecks/* | Shared API/Hosting/NomaosMicroserviceHost.cs plus HealthChecks/* | Same endpoint names, readiness tags, status mapping and dependency timeouts. |
+| Health response | HealthCheckResponseWriter / health endpoint writer | Shared API/HealthChecks/HealthCheckResponseWriter.cs | HealthCheckJsonResponseWriter | HealthResponseWriter | Normalize JSON field names, timestamp format, duration units and secret-safe descriptions; add contract tests. |
+| Vault | Vault secret availability check and configuration provider | Shared API/Extensions/VaultConfigurationExtensions.cs plus new VaultEndpointHealthCheck | VaultHealthCheck and Vault configuration bootstrap | VaultEndpointHealthCheck and VaultConfigurationSettings | KV v2 + AppRole/workload identity; fail-fast required config; readiness checks actual Vault availability without exposing secrets. |
+| Host/deployment | shared host plus EC2/SSM and ECS workflows | shared host plus EC2/SSM and ECS workflows | shared host plus EC2/SSM and ECS workflows | NomaosMicroserviceHost plus EC2/SSM and ECS workflows | Immutable ECR digest, OIDC, separate EC2/SSM and ECS paths, /health/ready cutover gate and rollback. |
+
+The implementations are intentionally not copied wholesale. The convergence target is a shared contract and eventually a versioned internal platform package, not a single service-specific implementation transplanted into every repository.
+
 ## Cross-repository findings
 
 | Concern | Divergence observed | Required common implementation |
