@@ -1,0 +1,73 @@
+name: Platform Contract - .NET 10, Tests and NuGet Audit
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-build-test-audit:
+    name: Platform contract, build, tests and dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Verify cross-service source contract
+        run: python3 tests/architecture/verify_platform_contract.py
+
+      - name: Setup .NET 10 LTS
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Restore with NuGet security audit
+        run: dotnet restore Nomaos.MonitoringEvaluation.sln -p:NuGetAudit=true -p:NuGetAuditLevel=high -p:WarningsAsErrors=NU1903,NU1904
+
+      - name: Build complete solution
+        run: dotnet build Nomaos.MonitoringEvaluation.sln --configuration Release --no-restore
+
+      - name: Run all solution tests with coverage
+        run: dotnet test Nomaos.MonitoringEvaluation.sln --configuration Release --no-build --logger "trx;LogFileName=platform-tests.trx" --collect:"XPlat Code Coverage" --results-directory ./coverage
+
+      - name: Report vulnerable and outdated packages
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          dotnet list Nomaos.MonitoringEvaluation.sln package --vulnerable --include-transitive | tee nuget-vulnerable.txt
+          dotnet list Nomaos.MonitoringEvaluation.sln package --outdated --include-transitive | tee nuget-outdated.txt
+          {
+            echo "## NuGet dependency audit"
+            echo ""
+            echo "### Vulnerable packages"
+            echo '  ' 
+            cat nuget-vulnerable.txt
+            echo ""
+            echo "### Outdated packages (informational)"
+            cat nuget-outdated.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-contract-test-results
+          path: |
+            coverage/**
+            **/TestResults/**
+            nuget-vulnerable.txt
+            nuget-outdated.txt
+          if-no-files-found: warn
