@@ -90,6 +90,15 @@ VAULT_SECRET_ID=<base64 AppRole secret id>
 VAULT_TOKEN=...
 ```
 
+`VAULT_ROLE_ID` and `VAULT_SECRET_ID` are Base64-encoded UTF-8 values. The application
+strictly decodes them before constructing the VaultSharp AppRole authentication method.
+Do not provide the raw AppRole IDs in these variables. Invalid Base64 or non-UTF-8
+credentials fail startup with a configuration error that does not disclose the value.
+
+For staging, `appsettings.Staging.json` leaves `Vault:Uri` empty so the host-side
+`VAULT_ADDR` is the effective endpoint. The staging deployment validates the AppRole
+login and read access to the configured KV v2 secret before starting a candidate container.
+
 Expected secret shape (KV v2, mount `kv`):
 
 ```jsonc
