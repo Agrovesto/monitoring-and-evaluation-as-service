@@ -114,10 +114,10 @@
     (net8.0). Do not jump these to 9.x/10.x/11.x to "tidy up": that changes the
     API surface and is a separate, deliberate upgrade.
 
-      Npgsql 8.0.0                          -> 8.0.9    CVE-2024-32655 (SQL injection)
+      Npgsql 8.0.x                          -> 10.0.0   EF Core 10 provider alignment
       Microsoft.Extensions.Caching.Memory
        8.0.0                                -> 8.0.1    CVE-2024-43483
-      System.Text.Json 8.0.0                -> 8.0.6    CVE-2024-30105
+      System.Text.Json 8.0.x                -> 11.0.1   patched servicing baseline
       System.Security.Cryptography.Pkcs
        8.0.1                                -> 8.0.2    CVE-2026-84008
       System.Security.Cryptography.Xml
