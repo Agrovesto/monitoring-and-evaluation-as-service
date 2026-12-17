@@ -5,7 +5,6 @@ using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Controllers.V2.Public;
 
@@ -20,7 +19,6 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Controllers.V2.Public;
 [Produces("application/json")]
 public sealed class MandEHealthController(
     HealthCheckService healthCheckService,
-    IOptions<ProbeOptions> probeOptions,
     ILogger<MandEHealthController> logger) : ControllerBase
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
@@ -46,8 +44,7 @@ public sealed class MandEHealthController(
             git_sha = MonevalHost.GitSha,
             timestamp = DateTimeOffset.UtcNow.ToString("O"),
             uptime_seconds = Math.Round((DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds, 2),
-            startup_state = StartupTracker.Current.ToString(),
-            process_id = Environment.ProcessId
+            startup_state = StartupTracker.Current.ToString()
         });
     }
 
@@ -72,7 +69,6 @@ public sealed class MandEHealthController(
             });
         }
 
-        var options = probeOptions.Value;
         var report = await RunAsync(registration =>
             registration.Tags.Contains(ProbeOptions.DatabaseTag)
             || registration.Tags.Contains(ProbeOptions.SecretsTag)
@@ -119,7 +115,6 @@ public sealed class MandEHealthController(
     public IActionResult Status()
     {
         var uptime = DateTimeOffset.UtcNow - StartupTracker.StartedAt;
-        var process = System.Diagnostics.Process.GetCurrentProcess();
 
         return Ok(new
         {
@@ -127,23 +122,11 @@ public sealed class MandEHealthController(
             version = MonevalHost.ServiceVersion,
             git_sha = MonevalHost.GitSha,
             environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Unknown",
-            machine = Environment.MachineName,
             started_at = StartupTracker.StartedAt.ToString("O"),
             ready_at = StartupTracker.ReadyAt?.ToString("O"),
             uptime_seconds = Math.Round(uptime.TotalSeconds, 2),
             uptime_human = FormatDuration(uptime),
-            startup_state = StartupTracker.Current.ToString(),
-            process = new
-            {
-                id = Environment.ProcessId,
-                working_set_mb = Math.Round(process.WorkingSet64 / (1024d * 1024d), 1),
-                private_memory_mb = Math.Round(process.PrivateMemorySize64 / (1024d * 1024d), 1),
-                threads = process.Threads.Count,
-                handles = process.HandleCount,
-                uptime_seconds = Math.Round((DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalSeconds, 1)
-            },
-            dotnet_version = Environment.Version.ToString(),
-            os = Environment.OSVersion.ToString()
+            startup_state = StartupTracker.Current.ToString()
         });
     }
 
