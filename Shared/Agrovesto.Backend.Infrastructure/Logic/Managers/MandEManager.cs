@@ -65,6 +65,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
     public class MandEActivityManager : IMandEActivityManager
     {
+            await EnsureBusinessAccessAsync(args);
         // The service's activity source and instruments live in one place,
         // MonevalMeters. A second Meter with the same name published duplicate
         // instruments under the same names, so consumers saw each series twice.
@@ -248,6 +249,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<long> CreateActivityTypes(CreateMandEActivityTypeModel dto, ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             try
             {
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
@@ -281,6 +283,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<long> CreateActivityTypeSubActivities(CreateMandESubActivityModel dto, ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             try
             {
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
@@ -316,6 +319,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<MandEFieldDefinition> CreateFieldAsync(MandEFieldDefinition model, ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             // Optional: validate uniqueness per subactivity and business
             var exists = (await _catalog.GetFieldsAsync(model.MandESubActivityId))
                          .Any(f => f.Key.Equals(model.Key, StringComparison.OrdinalIgnoreCase)
@@ -331,6 +335,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<IEnumerable<MandEFieldDefinition>> CreateFieldsBulkAsync(IEnumerable<CreateMandEFieldDefinitionModel> models, ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             try
             {
                 var business = await _businessRepository.GetBusinessByCodeAsync(args.businessCode)
@@ -367,6 +372,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
         }
         public async Task<IEnumerable<MandEActivityTypeModel>> GetActivityTypesAsync(string userId, ListQueryParams query)
         {
+            await EnsureBusinessAccessAsync(query);
             try
             {
                 query.PageNumber = (query.PageNumber - 1) * query.PageSize;
@@ -471,6 +477,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<List<MandEActivityLogModel>> GetMandELogsAsync(ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             var logs = await _entries.GetMandELogsAsync(args);
             return logs.Select(l => new MandEActivityLogModel
             {
@@ -511,6 +518,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<long> CreateDatasetAsync(CreateMandEDatasetDto dto, ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             using var activity = Telemetry.StartActivity("moneval.dataset.create");
             try
             {
@@ -559,6 +567,7 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
 
         public async Task<IEnumerable<MandEDatasetListDto>> GetDatasetsAsync(ListQueryParams args)
         {
+            await EnsureBusinessAccessAsync(args);
             try
             {
                 args.PageNumber = (args.PageNumber - 1) * args.PageSize;
@@ -838,7 +847,9 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 var record = await _mandEServiceRepository.GetRecordByIdAsync(args)
                     ?? throw new Exception("Record does not exist");
 
-                // Optional: check business code/organization for security
+                await RequireDatasetAccessAsync(args, record.MandEDatasetId);
+
+                // Business/organization scope is validated by RequireDatasetAccessAsync.
                 if (record.BelongToBusinessCode != args.businessCode)
                     throw new UnauthorizedAccessException();
 
