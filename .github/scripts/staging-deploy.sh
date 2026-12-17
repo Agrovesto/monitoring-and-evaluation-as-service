@@ -787,14 +787,9 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     die "Vault AppRole preflight failed inside Docker network nomaos_data"
   fi
 
-  # The application uses:
-  # builder.Configuration.GetConnectionString("DefaultConnection")
-  #
-  # Therefore, the canonical .NET environment key is:
-  # ConnectionStrings__DefaultConnection
-  #
-  # Legacy DB_CONNECTION_STRING is normalized above.
-  require_nonempty_env "ConnectionStrings__DefaultConnection"
+  # The Vault preflight validates Jwt:Key, Jwt:Issuer, Jwt:Audience and
+  # ConnectionStrings:DefaultConnection across Vault and runtime environment values.
+  # The connection string may therefore be supplied by the Vault KV secret.
 
   # Redis may be sourced from Vault or runtime environment configuration.
   if ! env_has_nonempty_key "Redis__ConnectionString" &&
