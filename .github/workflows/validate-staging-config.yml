@@ -12,6 +12,13 @@ on:
       - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Staging.json"
       - "tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Configuration/VaultConfigurationTests.cs"
       - ".github/workflows/validate-staging-config.yml"
+      - ".github/ecs/task-definition.template.json"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Production.json"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/Hosting/MonevalHost.cs"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/HealthChecks/**"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/Observability/**"
+      - "Shared/Agrovesto.Backend.Infrastructure/DB/DataContext.cs"
 
 permissions:
   contents: read
@@ -80,7 +87,20 @@ jobs:
               settings = json.load(stream)["Vault"]
           assert settings["Uri"] == "", "Staging Vault URI must come from VAULT_ADDR"
           assert settings["MountPoint"] == "kv"
-          assert settings["SecretPath"] == "moneval/staging/appsetting"
+          assert settings["SecretPath"] == "moneval/staging/appsettings"
           assert settings["FailOnError"] is True
+
+          with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json", encoding="utf-8") as stream:
+              base_settings = json.load(stream)
+          assert base_settings["Vault"]["RequiredKeys"] == (
+              "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
+          )
+
+          with open(".github/ecs/task-definition.template.json", encoding="utf-8") as stream:
+              task = json.load(stream)
+          container = next(item for item in task["containerDefinitions"] if item["name"] == "moneval")
+          environment = {item["name"]: item["value"] for item in container["environment"]}
+          assert environment["Vault__SecretPath"] == "moneval/prod/appsettings"
+          assert "/health/ready" in container["healthCheck"]["command"][1]
           PY
           echo "Moneval deployment and Vault configuration assertions passed."
