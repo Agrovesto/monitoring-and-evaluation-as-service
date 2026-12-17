@@ -19,6 +19,7 @@ internal sealed class MandEManagerHarness
     public FakeMandECatalogRepository Catalog { get; } = new();
     public FakeActivityEntryRepository Entries { get; } = new();
     public Mock<IBusinessRepository> BusinessRepository { get; } = new();
+    public DataContext Context { get; }
     public IMandEFormulaEngine FormulaEngine { get; } = new MandEFormulaEngine();
     public MandEActivityManager Manager { get; }
 
@@ -32,13 +33,13 @@ internal sealed class MandEManagerHarness
 
         // DataContext is only used by SubmitEntryAsync in this manager; an empty in-memory
         // context is enough for the tests that reach it.
-        var context = new DataContext(new DbContextOptionsBuilder<DataContext>()
+        Context = new DataContext(new DbContextOptionsBuilder<DataContext>()
             .UseInMemoryDatabase($"moneval-tests-{Guid.NewGuid():N}")
             .Options);
 
         if (businessExists)
         {
-        context.Businesses.Add(new Business
+        Context.Businesses.Add(new Business
         {
             BusinessId = 1,
             BusinessCode = "BIZ-001",
@@ -58,7 +59,7 @@ internal sealed class MandEManagerHarness
             IsSuspended = false
         });
 
-        context.Organizations.AddRange(
+        Context.Organizations.AddRange(
             new Organization
             {
                 UserId = "user-42",
@@ -85,7 +86,7 @@ internal sealed class MandEManagerHarness
             });
         }
 
-        context.SaveChanges();
+        Context.SaveChanges();
 
         Manager = new MandEActivityManager(
             NullLogger<MandEActivityManager>.Instance,
@@ -93,7 +94,7 @@ internal sealed class MandEManagerHarness
             BusinessRepository.Object,
             Catalog,
             Entries,
-            context,
+            Context,
             Repository,
             FormulaEngine);
     }
