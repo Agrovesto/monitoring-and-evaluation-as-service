@@ -10,8 +10,8 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 public static class SecretConfigurationExtensions
 {
     /// <summary>
-    /// Merges flattened secret values into <paramref name="configuration"/>. Existing keys are
-    /// never overwritten: local overrides stay authoritative.
+    /// Merges flattened secret values into <paramref name="configuration"/>. Non-empty
+    /// existing values remain authoritative; empty appsettings placeholders are treated as unset.
     /// </summary>
     /// <remarks>
     /// Takes ConfigurationManager specifically because merging has to mutate the live
