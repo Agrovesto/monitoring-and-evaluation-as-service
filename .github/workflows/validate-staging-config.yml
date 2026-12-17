@@ -68,6 +68,10 @@ jobs:
           grep -Fq -- '--env "GIT_SHA=$COMMIT_SHA"' .github/scripts/staging-deploy.sh
           grep -Fq 'staging-vault-preflight.py' .github/scripts/staging-deploy.sh
           grep -Fq 'staging-vault-preflight.py' .github/scripts/staging-ssm-command.sh
+          grep -Fq 'VAULT_PREFLIGHT_IMAGE="${VAULT_PREFLIGHT_IMAGE:-python:3.12-slim}"' .github/scripts/staging-deploy.sh
+          grep -Fq -- '--network nomaos_data' .github/scripts/staging-deploy.sh
+          grep -Fq -- '--mount "type=bind,src=$RUNTIME_ENV_FILE,dst=/runtime.env,readonly"' .github/scripts/staging-deploy.sh
+          grep -Fq -- 'python /staging-vault-preflight.py --env-file /runtime.env' .github/scripts/staging-deploy.sh
           grep -Fq 'VaultAppRoleCredentialDecoder.DecodeBase64' Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs
           ! grep -Eq 'input-api|input_api|5013|5014|agrovesto-dev-input' .github/workflows/staging.yml .github/scripts/staging-deploy.sh
           python3 - <<'PY'

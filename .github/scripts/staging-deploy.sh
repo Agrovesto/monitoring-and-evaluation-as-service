@@ -65,6 +65,9 @@ UPSTREAM_FILE="$UPSTREAM_DIR/$UPSTREAM_NAME.conf"
 
 NGINX_CONTAINER="${NGINX_CONTAINER:-agrovesto-nginx}"
 
+# The preflight runs in Docker so it shares the application network DNS.
+VAULT_PREFLIGHT_IMAGE="${VAULT_PREFLIGHT_IMAGE:-python:3.12-slim}"
+
 EDGE_HEALTH_HOST="${EDGE_HEALTH_HOST:-dev-moneval-api.nomaos.com}"
 EDGE_HEALTH_URL="http://127.0.0.1/health"
 
@@ -768,8 +771,21 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   [[ -r "$SCRIPT_DIR/staging-vault-preflight.py" ]] ||
     die "Vault preflight script is missing: $SCRIPT_DIR/staging-vault-preflight.py"
 
-  log "checking Vault AppRole authentication and staging KV read access before candidate startup"
-  python3 "$SCRIPT_DIR/staging-vault-preflight.py" --env-file "$RUNTIME_ENV_FILE"
+  log "checking Vault AppRole authentication and staging KV read access through Docker network nomaos_data"
+  if ! docker run --rm \
+    --network nomaos_data \
+    --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --pids-limit 64 \
+    --memory 128m \
+    --mount "type=bind,src=$RUNTIME_ENV_FILE,dst=/runtime.env,readonly" \
+    --mount "type=bind,src=$SCRIPT_DIR/staging-vault-preflight.py,dst=/staging-vault-preflight.py,readonly" \
+    "$VAULT_PREFLIGHT_IMAGE" \
+    python /staging-vault-preflight.py --env-file /runtime.env; then
+    die "Vault AppRole preflight failed inside Docker network nomaos_data"
+  fi
 
   # The application uses:
   # builder.Configuration.GetConnectionString("DefaultConnection")
