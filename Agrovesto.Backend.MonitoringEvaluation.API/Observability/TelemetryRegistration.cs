@@ -150,7 +150,6 @@ internal static class TelemetryRegistration
                     })
                     .AddSqlClientInstrumentation(o =>
                     {
-                        o.SetDbStatementForText = false;
                         o.RecordException = false;
                     })
                     .AddSource(MonevalTelemetry.ActivitySourceName)
