@@ -30,7 +30,6 @@ using Microsoft.OpenApi.Models;
 using OfficeOpenXml;
 using QuestPDF.Infrastructure;
 using Serilog;
-using SixLabors.ImageSharp;
 using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.Reflection;

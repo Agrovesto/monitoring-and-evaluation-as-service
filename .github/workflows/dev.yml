@@ -190,19 +190,19 @@ jobs:
         # the gate has to be able to fail the job to mean anything.
 
   # =========================================================================
-  # PR: Tests + Coverage + SonarQube SAST
+  # PR: Tests + Coverage; SonarQube quality gate runs on dev push/manual run
   # =========================================================================
   sonarqube-sast:
-    name: 🧪 Tests + SonarQube SAST
-    if: github.event_name == 'pull_request'
+    name: 🧪 Tests + Coverage (Sonar on dev push)
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # SonarQube credentials and project key are stored in the dev environment.
+    # PRs keep build/tests/coverage gates; SonarQube Community Build analysis is run on dev push/manual dispatch.
     environment: dev
     timeout-minutes: 30
     env:
       SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      SONAR_PROJECT: ${{ secrets.SONAR_PROJECT || secrets.SONAR_PROJECT }}
+      SONAR_PROJECT: ${{ secrets.SONAR_PROJECT || vars.SONAR_PROJECT }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
@@ -224,6 +224,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
 
       - uses: actions/setup-java@v4
+        if: github.event_name != 'pull_request'
         with:
           distribution: zulu
           java-version: '17'
@@ -235,6 +236,7 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Install SonarScanner
+        if: github.event_name != 'pull_request'
         run: |
           dotnet tool install --global dotnet-sonarscanner
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
@@ -245,6 +247,7 @@ jobs:
       # SonarScanner for .NET must wrap the MSBuild invocation so its analyzers
       # and build metadata are captured. Keep begin before build and end after tests.
       - name: SonarQube begin
+        if: ${{ github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
         shell: bash
         run: |
           VERSION="$(dotnet msbuild Shared/Agrovesto.Backend.API/Agrovesto.Backend.API.csproj \
@@ -274,10 +277,12 @@ jobs:
             -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 
       - name: SonarQube end
+        if: ${{ always() && github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' && steps.tests.outcome != 'skipped' }}
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
 
       - name: Check Sonar Quality Gate
         id: check_quality_gate
+        if: ${{ github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
         uses: sonarsource/sonarqube-quality-gate-action@cf038b0e0cdecfa9e56c198bbb7d21d751d62c3b # v1.2.0
         timeout-minutes: 5
         with:

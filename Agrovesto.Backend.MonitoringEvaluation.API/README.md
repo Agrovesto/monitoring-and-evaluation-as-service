@@ -76,8 +76,8 @@ The path is defined **per environment in appsettings**, never hardcoded:
 | Environment | File | `Vault:SecretPath` | `Vault:FailOnError` |
 |---|---|---|---|
 | Development | `appsettings.Development.json` | `moneval/dev/appsetting` | `false` |
-| Staging | `appsettings.Staging.json` | **`moneval/staging/appsetting`** | `true` |
-| Production | `appsettings.Production.json` | `moneval/prod/appsetting` | `true` |
+| Staging | `appsettings.Staging.json` | **`moneval/staging/appsettings`** | `true` |
+| Production | `appsettings.Production.json` | `moneval/prod/appsettings` | `true` |
 | Any | override | `NOMAOS_Vault__SecretPath=...` | |
 
 Credentials are read from the standard environment variables — **never** from config files:
@@ -107,6 +107,7 @@ Expected secret shape (KV v2, mount `kv`):
     "DefaultConnection": "Server=...;Database=...;"
   },
   "Jwt": { "Key": "...", "Issuer": "...", "Audience": "..." },
+  "Outbox": { "TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval" },
   "AWS": { "Region": "eu-west-1", "BucketName": "...", },   // no static keys — use the instance role
   "OpenTelemetry": { "Endpoint": "http://otel-collector:4317" },
   "CorsOrigins": "https://app.agrovesto.com,https://admin.agrovesto.com"
@@ -116,7 +117,7 @@ Expected secret shape (KV v2, mount `kv`):
 Connection strings are flattened to `ConnectionStrings:DefaultConnection`; JWT keys to
 `Jwt:Key`; nested objects are supported to arbitrary depth.
 
-`Vault:RequiredKeys` (default `Jwt:Key;ConnectionStrings:DefaultConnection`) is asserted after
+`Vault:RequiredKeys` (default `Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn`) is asserted after
 the load — if a key is missing the service fails fast in staging/prod instead of booting broken.
 
 A single read happens during startup; the last outcome is reported by the `vault-secrets` probe
@@ -136,7 +137,7 @@ All endpoints are anonymous, `no-store`, and safe for load balancers.
 | `GET /api/v2/m-and-e/health` | Aggregate, includes per-check detail | any `Unhealthy` check |
 | `GET /api/v2/m-and-e/status` | Version, uptime, startup state, process stats | never |
 | `GET /api/v2/m-and-e/uptime` | Same as `/status` | never |
-| `GET /api/v2/m-and-e/metrics` | Prometheus rendering of the OTel `MeterProvider` | never (404 if metrics disabled) |
+| `GET /api/v2/m-and-e/metrics` | Prometheus scrape endpoint | 501 until a Prometheus exporter is configured; use OTLP metrics today |
 | `GET /health`, `/health/live`, `/health/ready`, `/health/startup` | Root aliases used by the platform | same semantics |
 
 `200` = Healthy **or** Degraded; `503` = Unhealthy. Degraded dependencies (outbox backlog, low
@@ -197,7 +198,7 @@ Details:
   `moneval.uptime`.
 - **Sampling**: `ParentBasedTraceIdRatio` by default. `Ratio` is overridden by
   `OTEL_TRACES_SAMPLER_ARG` if set. `Type: "Latency"` samples slowly-executing traces
-  regardless of ratio. Probe/metrics paths are excluded from tracing so they never pollute
+  regardless of ratio. Probe paths are excluded from tracing so they never pollute
   a sampled backend.
 - **Logs**: Serilog also ships log records over OTLP to the same collector, carrying
   `trace_id` / `span_id` so logs, traces and metrics correlate in Grafana/Jaeger.
@@ -224,9 +225,9 @@ Serilog's own diagnostics are piped to stderr through `SelfLog`.
 ```jsonc
 {
   "Vault": {
-    "Enabled": true, "Uri": "", "MountPoint": "kv", "SecretPath": "moneval/staging/appsetting",
+    "Enabled": true, "Uri": "", "MountPoint": "kv", "SecretPath": "moneval/staging/appsettings",
     "KvVersion": 2, "FailOnError": true, "HealthCacheSeconds": 30,
-    "RequiredKeys": "Jwt:Key;ConnectionStrings:DefaultConnection"
+    "RequiredKeys": "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
   },
   "HealthChecks": {
     "DatabaseTimeoutSeconds": 5, "DatabaseFailureIsDegraded": false,
@@ -277,7 +278,7 @@ docker run -d --env-file /opt/moneval/green.env -e ASPNETCORE_HTTP_PORTS=5016 mo
 not expand expressions in that variable at runtime, which is why the image
 carries no port in `ASPNETCORE_URLS`.
 
-Runs as non-root (uid 64198). `HEALTHCHECK` probes
+Runs as non-root (uid 1654), matching the ASP.NET runtime image's `APP_UID`. `HEALTHCHECK` probes
 `/api/v2/m-and-e/health/live` on whichever port the container was told to use.
 Publishing, promotion and rollback are covered in [`../deploy/README.md`](../deploy/README.md).
 
@@ -290,10 +291,11 @@ attribute. Locally they fall back to the assembly version and `unknown`.
 - The `Shared` projects are referenced as-is (this service is a carve-out). Tests and this
   host target only the M&E surface; the shared project still contains ~45 controllers that
   are filtered out at runtime by the controller allow-list.
-- Applies migrations from the **shared** migrations assembly, which includes schemas owned by
-  other services. Do not run `dotnet ef database update` against a shared database outside the
-  platform release process.
-- The OTLP collector endpoint is required in staging/prod; without it the SDK drops telemetry
+- Does **not** apply EF migrations automatically at startup. The migrations assembly is shared
+  with other services and contains schema changes outside Moneval's ownership. Verify
+  `__EFMigrationsHistory` and apply only the approved pending migrations through the platform
+  database release process; never run an unreviewed `dotnet ef database update` at startup.
+- Set the OTLP collector endpoint with `OTEL_EXPORTER_OTLP_ENDPOINT` or `OpenTelemetry:Endpoint`; the standard environment variable takes precedence
   silently (logged once at startup).
 - Staging runs blue (:5015) and green (:5016) on the same EC2 instance behind nginx; prod runs
   them as two ECS target groups behind one ALB listener. See `deploy/README.md`.

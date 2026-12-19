@@ -1,5 +1,7 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
 
@@ -9,6 +11,78 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
 /// </summary>
 public sealed class VaultConfigurationTests
 {
+    [Fact]
+    public void MergeSecrets_ReplacesEmptyAppSettingsPlaceholders()
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["CorsOrigins"] = "",
+            ["OpenTelemetry:Endpoint"] = " "
+        });
+
+        configuration.MergeSecrets(new Dictionary<string, string?>
+        {
+            ["CorsOrigins"] = "https://staging.nomaos.com",
+            ["OpenTelemetry:Endpoint"] = "http://alloy:4317"
+        });
+
+        Assert.Equal("https://staging.nomaos.com", configuration["CorsOrigins"]);
+        Assert.Equal("http://alloy:4317", configuration["OpenTelemetry:Endpoint"]);
+    }
+
+    [Fact]
+    public void ConfigureResolvedVaultOptions_PreservesAppRoleCredentialsAndHealthSettings()
+    {
+        var resolved = new VaultOptions
+        {
+            Enabled = true,
+            Uri = "http://agrovesto-vault:8200",
+            RoleId = "cm9sZS1pZA==",
+            SecretId = "c2VjcmV0LWlk",
+            MountPoint = "kv",
+            SecretPath = "moneval/staging/appsettings",
+            KvVersion = 2,
+            FailOnError = true,
+            HealthCacheSeconds = 45,
+            RequiredKeys = "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
+        };
+
+        var services = new ServiceCollection();
+        services.ConfigureResolvedVaultOptions(resolved);
+
+        using var provider = services.BuildServiceProvider();
+        var registered = provider.GetRequiredService<IOptions<VaultOptions>>().Value;
+
+        Assert.True(registered.IsConfigured);
+        Assert.Equal(resolved.RoleId, registered.RoleId);
+        Assert.Equal(resolved.SecretId, registered.SecretId);
+        Assert.Equal(resolved.Uri, registered.Uri);
+        Assert.Equal(resolved.SecretPath, registered.SecretPath);
+        Assert.Equal(resolved.RequiredKeys, registered.RequiredKeys);
+        Assert.Equal(resolved.HealthCacheSeconds, registered.HealthCacheSeconds);
+        Assert.True(registered.FailOnError);
+    }
+
+    [Fact]
+    public void VaultConfiguration_RejectsUnsupportedKvVersion()
+    {
+        var options = new VaultOptions
+        {
+            Enabled = true,
+            Uri = "http://vault.example:8200",
+            SecretPath = "moneval/staging/appsettings",
+            KvVersion = 1,
+            RoleId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("role")),
+            SecretId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("secret"))
+        };
+
+        var exception = Assert.Throws<VaultConfigurationException>(
+            options.EnsureSupportedKvVersion);
+
+        Assert.Contains("KV v2", exception.Message);
+    }
+
     [Fact]
     public void Flatten_NestsObjectsIntoColonSeparatedKeys()
     {
@@ -81,14 +155,12 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
-    public void MergeSecrets_DoesNotOverrideExistingValues()
+    public void MergeSecrets_VaultOverridesNonEmptyAppSettingsDefaults()
     {
-        // ConfigurationManager, as the host uses: MergeSecrets must mutate the live
-        // configuration, so a root from ConfigurationBuilder will not do.
         var configuration = new ConfigurationManager();
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Jwt:Key"] = "from-environment"
+            ["Jwt:Key"] = "json-placeholder"
         });
 
         configuration.MergeSecrets(new Dictionary<string, string?>
@@ -97,8 +169,39 @@ public sealed class VaultConfigurationTests
             ["Jwt:Issuer"] = "nomaos"
         });
 
-        Assert.Equal("from-environment", configuration["Jwt:Key"]);
+        Assert.Equal("from-vault", configuration["Jwt:Key"]);
         Assert.Equal("nomaos", configuration["Jwt:Issuer"]);
+    }
+
+    [Fact]
+    public void MergeSecrets_EnvironmentOverridesVault()
+    {
+        const string variable = "MONEVAL_TEST_JWT__KEY";
+        var original = Environment.GetEnvironmentVariable(variable);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, "from-environment");
+            var configuration = new ConfigurationManager();
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:Key"] = "from-appsettings"
+            });
+            configuration.AddEnvironmentVariables(prefix: "MONEVAL_TEST_");
+
+            configuration.MergeSecrets(new Dictionary<string, string?>
+            {
+                ["Jwt:Key"] = "from-vault",
+                ["Jwt:Issuer"] = "nomaos"
+            });
+
+            Assert.Equal("from-environment", configuration["Jwt:Key"]);
+            Assert.Equal("nomaos", configuration["Jwt:Issuer"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, original);
+        }
     }
 
     [Fact]
@@ -117,9 +220,9 @@ public sealed class VaultConfigurationTests
     }
 
     [Theory]
-    [InlineData("moneval/staging/appsetting", "moneval/staging/appsetting")]
+    [InlineData("moneval/staging/appsettings", "moneval/staging/appsettings")]
     [InlineData("/moneval/dev/appsetting", "moneval/dev/appsetting")]
-    [InlineData("kv/moneval/prod/appsetting", "moneval/prod/appsetting")]
+    [InlineData("kv/moneval/prod/appsettings", "moneval/prod/appsettings")]
     public void SecretPath_NeverDoubleMountsTheMountPoint(string configured, string expected)
     {
         // Mirrors the normalisation in VaultConfigurationExtensions.ReadSecretAsync.
@@ -140,7 +243,7 @@ public sealed class VaultConfigurationTests
         try
         {
             Environment.SetEnvironmentVariable("VAULT_ADDR", "https://vault.example:8200");
-            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsetting" };
+            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsettings" };
 
             VaultConfigurationExtensions.ApplyEnvironmentOverrides(options);
 

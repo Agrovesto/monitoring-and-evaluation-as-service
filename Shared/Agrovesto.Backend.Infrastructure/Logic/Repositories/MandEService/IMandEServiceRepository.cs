@@ -26,7 +26,6 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories.MandEService
         Task<IEnumerable<MandEDataFieldDefinition>> AddBulkFieldDefinitionAsync(IEnumerable<MandEDataFieldDefinition> fields);
         Task<IEnumerable<MandEChartDefinition>> GetChartByDatasetAsync(long datasetId);
         Task AddChartAsync(MandEChartDefinition chart);
-        Task<DatasetOverviewDto> GetDatasetOverviewAsync(long datasetId);
         Task<long> GetFieldCountAsync(long datasetId);
         Task<long> GetRecordCountAsync(long datasetId);
         //Task<List<DatasetValidationDto>> GetFieldValidationsAsync(long datasetId);
@@ -141,43 +140,6 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories.MandEService
                 .Where(c => c.MandEDatasetId == datasetId)
                 .ToListAsync();
         }
-        public async Task<DatasetOverviewDto> GetDatasetOverviewAsync(long datasetId)
-        {
-            // TODO: Replace with actual DB queries
-            var dataset = await _db.MandEDatasets.FindAsync(datasetId);
-
-            if (dataset == null)
-                throw new KeyNotFoundException("Dataset not found");
-
-            // Example stub data
-            return new DatasetOverviewDto
-            {
-                Id = dataset.Id,
-                Name = dataset.Name,
-                Description = dataset.Description,
-                IsLocked = false, // TODO: compute based on whether records exist
-                Stats = new DatasetStatsDto
-                {
-                    RecordCount = 10,
-                    FieldCount = 5,
-                    LastUpdated = DateTime.UtcNow,
-                    CompletenessPercentage = 90
-                },
-                Validations = new List<DatasetValidationDto>
-            {
-                new() { FieldName = "Weight", Message = "Cannot be negative", IsCritical = true }
-            },
-                RecentRecords = new List<DatasetRecordDto>
-            {
-                new() { Id = 1, Values = new Dictionary<string, object>{{"Weight", 100}}, CreatedOn = DateTimeOffset.UtcNow }
-            },
-                ActivityLog = new List<DatasetActivityDto>
-            {
-                new() { Timestamp = DateTime.UtcNow, User = "Admin", Action = "Created dataset" }
-            }
-            };
-        }
-
         public async Task<long> GetFieldCountAsync(long datasetId)
        => await _db.MandEDataFieldDefinitions.CountAsync(f => f.MandEDatasetId == datasetId);
 

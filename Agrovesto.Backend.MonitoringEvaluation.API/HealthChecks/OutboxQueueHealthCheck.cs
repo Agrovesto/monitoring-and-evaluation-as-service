@@ -1,6 +1,7 @@
 using Agrovesto.Backend.Infrastructure.DB;
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
@@ -72,10 +73,17 @@ public sealed class OutboxQueueHealthCheck(
             logger.LogWarning(ex, "Outbox health probe timed out after {Timeout}s", options.TimeoutSeconds);
             return HealthCheckResult.Degraded("Outbox probe timed out.");
         }
+        catch (SqlException ex) when (ex.Number is 208 or 207)
+        {
+            // A missing table/column is a schema deployment failure, not a transient
+            // backlog condition. Do not allow readiness to pass with a broken dispatcher.
+            logger.LogError(ex, "Outbox database schema is missing or incompatible");
+            return HealthCheckResult.Unhealthy("Outbox database schema is not ready.");
+        }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Outbox health probe failed");
-            return HealthCheckResult.Degraded($"Outbox probe failed: {ex.Message}");
+            return HealthCheckResult.Degraded("Outbox probe could not be completed.");
         }
     }
 }

@@ -34,7 +34,7 @@ public sealed class TelemetryTests
             ("OpenTelemetry:Metrics:Enabled", "true"));
 
         var services = Services();
-        services.AddMonevalObservability(configuration, Development(), "monitoring-evaluation", "1.0.0");
+        services.AddMonevalObservability(configuration, Development(), "moneval", "1.0.0");
 
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<TelemetryOptions>>().Value;
@@ -51,7 +51,7 @@ public sealed class TelemetryTests
         var configuration = TestConfiguration.With(("OpenTelemetry:Enabled", "false"));
         var services = Services();
 
-        services.AddMonevalObservability(configuration, Development(), "monitoring-evaluation", "1.0.0");
+        services.AddMonevalObservability(configuration, Development(), "moneval", "1.0.0");
 
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<TelemetryOptions>>().Value;
@@ -73,6 +73,36 @@ public sealed class TelemetryTests
             links: null));
 
         Assert.Equal(SamplingDecision.Drop, result.Decision);
+    }
+
+    [Fact]
+    public void OtlpConfiguration_UsesStandardEnvironmentVariablesBeforeSectionDefaults()
+    {
+        var configuration = TestConfiguration.With(
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://alloy:4318"),
+            ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"),
+            ("OTEL_EXPORTER_OTLP_HEADERS", "authorization=Bearer test"),
+            ("OpenTelemetry:Endpoint", "http://localhost:4317"),
+            ("OpenTelemetry:Protocol", "Grpc"));
+
+        Assert.Equal("http://alloy:4318", OtlpConfiguration.ResolveEndpoint(configuration));
+        Assert.Equal("http/protobuf", OtlpConfiguration.ResolveProtocol(configuration));
+        Assert.Equal("authorization=Bearer test", OtlpConfiguration.ResolveHeaders(configuration));
+        Assert.True(OtlpConfiguration.UsesHttpProtobuf(configuration));
+    }
+
+    [Fact]
+    public void OtlpConfiguration_FallsBackToOpenTelemetrySectionSettings()
+    {
+        var configuration = TestConfiguration.With(
+            ("OpenTelemetry:Endpoint", "http://collector:4317"),
+            ("OpenTelemetry:Protocol", "Grpc"),
+            ("OpenTelemetry:Headers", "x-tenant=test"));
+
+        Assert.Equal("http://collector:4317", OtlpConfiguration.ResolveEndpoint(configuration));
+        Assert.Equal("Grpc", OtlpConfiguration.ResolveProtocol(configuration));
+        Assert.Equal("x-tenant=test", OtlpConfiguration.ResolveHeaders(configuration));
+        Assert.False(OtlpConfiguration.UsesHttpProtobuf(configuration));
     }
 
     [Fact]
@@ -161,7 +191,8 @@ public sealed class TelemetryTests
         StartupTracker.MarkFailed("step 1", new InvalidOperationException("boom"));
 
         Assert.Equal(StartupTracker.State.Failed, StartupTracker.Current);
-        Assert.Contains("boom", StartupTracker.LastError);
+        Assert.Equal("Startup failed; inspect application logs.", StartupTracker.LastError);
+        Assert.DoesNotContain("boom", StartupTracker.LastError);
         Assert.Single(StartupTracker.RecordedFailures);
     }
 }

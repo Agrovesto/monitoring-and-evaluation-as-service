@@ -86,14 +86,10 @@ public static class MonevalHost
         var vaultStarted = System.Diagnostics.Stopwatch.StartNew();
         var vaultOptions = await builder.Configuration.BindAndLoadVaultAsync(builder.Environment);
         StartupTracker.MarkPhase("configuration+vault", vaultStarted.Elapsed);
-        builder.Services.Configure<VaultOptions>(options =>
-        {
-            options.Enabled = vaultOptions.Enabled;
-            options.Uri = vaultOptions.Uri;
-            options.SecretPath = vaultOptions.SecretPath;
-            options.MountPoint = vaultOptions.MountPoint;
-            options.FailOnError = vaultOptions.FailOnError;
-        });
+        // Keep the exact resolved Vault options snapshot (AppRole credentials,
+        // URI, KV path, and readiness requirements) for health checks. A partial
+        // rebind makes a successful startup load appear unconfigured at readiness.
+        builder.Services.ConfigureResolvedVaultOptions(vaultOptions);
 
         // ---- Logging: Serilog as the single sink pipeline ---------------------------------
         // Fully qualified: the AWS SNS package also exposes a LoggingOptions type.
