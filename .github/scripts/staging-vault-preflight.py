@@ -142,8 +142,10 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
             "JWT configuration key Jwt:Key must contain at least 32 UTF-8 bytes for HS256."
         )
 
-def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
-    """Authenticate to AppRole and verify read access to the configured KV v2 secret."""
+def _vault_request_context(
+    values: dict[str, str],
+) -> tuple[str, str, dict[str, str], str, str]:
+    """Validate the Vault endpoint and decode the AppRole credentials."""
     vault_addr = values.get("VAULT_ADDR", "").strip().rstrip("/")
     parsed = urlsplit(vault_addr)
     if parsed.scheme not in ("https", "http") or not parsed.netloc:
@@ -221,20 +223,6 @@ def _read_kv_secret(values: dict[str, str], vault_addr: str, namespace: str,
     return secret_data, mount, secret_path
 
 
-def _require_jwt_key(secret_data: dict, mount: str, secret_path: str) -> None:
-    """Verify the signing key exists in either nested or flattened KV format."""
-    jwt_section = secret_data.get("Jwt")
-    jwt_key = secret_data.get("Jwt:Key")
-    if jwt_key is None and isinstance(jwt_section, dict):
-        jwt_key = jwt_section.get("Key")
-
-    if not isinstance(jwt_key, str) or not jwt_key.strip():
-        raise VaultPreflightError(
-            f"Vault KV secret at kv/{mount}/{secret_path} is missing "
-            "the required non-empty configuration key Jwt:Key."
-        )
-
-
 def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
     """Authenticate to AppRole and verify read access to the configured KV v2 secret."""
     vault_addr, namespace, headers, role_id, secret_id = _vault_request_context(values)
@@ -242,7 +230,7 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
     secret_data, mount, secret_path = _read_kv_secret(
         values, vault_addr, namespace, token, opener
     )
-    _require_jwt_key(secret_data, mount, secret_path)
+    validate_required_configuration(secret_data, values)
 
 
 def main() -> int:
