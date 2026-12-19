@@ -88,13 +88,13 @@ if dev_workflow.is_file():
     require("dotnet test" in dev, "Dev workflow must run the service test suite")
     require("coverage" in dev.lower(), "Dev workflow must collect and gate code coverage")
     step_blocks = re.findall(
-        r"(?ms)^      - name: ([^\\n]+)\\n(.*?)(?=^      - name: |\\Z)",
+        r"(?ms)^      - name: ([^\n]+)\n(.*?)(?=^      - name: |\Z)",
         dev,
     )
     non_blocking_steps = [
         name.strip()
         for name, body in step_blocks
-        if re.search(r"(?m)^        continue-on-error:\\s*true\\s*$", body)
+        if re.search(r"(?m)^        continue-on-error:\s*true\s*$", body)
     ]
     allowed_non_blocking_step = "Check Sonar Quality Gate (temporarily non-blocking)"
     require(
