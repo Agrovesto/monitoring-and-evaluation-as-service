@@ -289,19 +289,19 @@ namespace Agrovesto.Backend.API.Controllers
 
 
         [HttpGet("{activityTypeId:long}/sub-activities")]
-        public async Task<IActionResult> GetSubs([FromRoute] long activityTypeId)
+        public async Task<IActionResult> GetSubs(
+            [FromRoute] long activityTypeId,
+            [FromQuery] ListQueryParams query)
         {
-
-
-          //  Ok(await _svc.GetSubActivitiesAsync(activityTypeId));
             try
             {
-                //if (!string.IsNullOrEmpty(OrganizationCode) && string.IsNullOrEmpty(query.organizationCode))
-                //{
-                //    query.organizationCode = OrganizationCode;
-                //}
-                //query.UserId = !string.IsNullOrEmpty(query.UserId) ? query.UserId : CurrentUserId;
-                var result = await _svc.GetSubActivitiesAsync(activityTypeId);
+                var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
+                if (orgError != null) return orgError;
+
+                query.organizationCode = resolvedOrgCode;
+                query.UserId = CurrentUserId ?? query.UserId;
+
+                var result = await _svc.GetSubActivitiesAsync(activityTypeId, query);
                 return Ok(new PagedListResponse<IEnumerable<SubMandEActivityModel>>()
                 {
                     Data = result,
@@ -336,17 +336,19 @@ namespace Agrovesto.Backend.API.Controllers
 
 
         [HttpGet("{subActivityId:long}/fields")]
-        public async Task<IActionResult> GetFields([FromRoute] long subActivityId)
+        public async Task<IActionResult> GetFields(
+            [FromRoute] long subActivityId,
+            [FromQuery] ListQueryParams query)
         {
-
             try
             {
-                //if (!string.IsNullOrEmpty(OrganizationCode) && string.IsNullOrEmpty(query.organizationCode))
-                //{
-                //    query.organizationCode = OrganizationCode;
-                //}
-                //query.UserId = !string.IsNullOrEmpty(query.UserId) ? query.UserId : CurrentUserId;
-                var result = await _svc.GetFieldsAsync(subActivityId);
+                var orgError = TryResolveOrganizationCode(query.organizationCode, out var resolvedOrgCode);
+                if (orgError != null) return orgError;
+
+                query.organizationCode = resolvedOrgCode;
+                query.UserId = CurrentUserId ?? query.UserId;
+
+                var result = await _svc.GetFieldsAsync(subActivityId, query);
                 return Ok(new PagedListResponse<IEnumerable<TrackableMandEFieldModel>>()
                 {
                     Data = result,
