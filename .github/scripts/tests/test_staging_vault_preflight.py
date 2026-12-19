@@ -94,7 +94,7 @@ class VaultPreflightTests(unittest.TestCase):
         }
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
-            FakeResponse({"data": {"data": {"Jwt": {"Key": "not-read-by-test"}}}}),
+            FakeResponse({"data": {"data": {"Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"}, "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"}, "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"}}}}),
         ]
         requests = []
 
@@ -146,6 +146,66 @@ class VaultPreflightTests(unittest.TestCase):
                     vault.VaultPreflightError, "Jwt:Key"
                 ):
                     vault.preflight_vault(values, opener=fake_opener)
+
+    def test_preflight_uses_runtime_environment_when_config_is_not_in_vault(self):
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+            "ConnectionStrings__DefaultConnection": "Server=sql.example;Database=moneval;",
+            "NOMAOS_Jwt__Issuer": "https://staging.nomaos.com",
+            "NOMAOS_Jwt__Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes",
+            "NOMAOS_Outbox__TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval",
+        }
+        responses = [
+            FakeResponse({"auth": {"client_token": "test-token"}}),
+            FakeResponse({"data": {"data": {
+                "Jwt": {"Key": "", "Audience": "nomaos-staging"}
+            }}}),
+        ]
+
+        vault.preflight_vault(values, opener=lambda request, timeout: responses.pop(0))
+
+    def test_preflight_rejects_missing_jwt_database_or_outbox_configuration(self):
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+        }
+        cases = (
+            ("Jwt:Issuer", {
+                "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Audience": "audience"},
+                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }),
+            ("Jwt:Audience", {
+                "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer"},
+                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }),
+            ("ConnectionStrings:DefaultConnection", {
+                "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }),
+            ("Outbox:TopicArn", {
+                "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"},
+                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+            }),
+        )
+
+        for missing_key, payload in cases:
+            with self.subTest(missing_key=missing_key):
+                responses = [
+                    FakeResponse({"auth": {"client_token": "test-token"}}),
+                    FakeResponse({"data": {"data": payload}}),
+                ]
+                with self.assertRaises(vault.VaultPreflightError) as caught:
+                    vault.preflight_vault(values, opener=lambda request, timeout: responses.pop(0))
+                self.assertIn(missing_key, str(caught.exception))
 
     def test_preflight_rejects_missing_app_role_credential(self):
         with self.assertRaises(vault.VaultPreflightError):

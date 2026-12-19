@@ -113,14 +113,12 @@ public sealed class VaultConfigurationTests
     }
 
     [Fact]
-    public void MergeSecrets_DoesNotOverrideExistingValues()
+    public void MergeSecrets_VaultOverridesNonEmptyAppSettingsDefaults()
     {
-        // ConfigurationManager, as the host uses: MergeSecrets must mutate the live
-        // configuration, so a root from ConfigurationBuilder will not do.
         var configuration = new ConfigurationManager();
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Jwt:Key"] = "from-environment"
+            ["Jwt:Key"] = "json-placeholder"
         });
 
         configuration.MergeSecrets(new Dictionary<string, string?>
@@ -129,8 +127,39 @@ public sealed class VaultConfigurationTests
             ["Jwt:Issuer"] = "nomaos"
         });
 
-        Assert.Equal("from-environment", configuration["Jwt:Key"]);
+        Assert.Equal("from-vault", configuration["Jwt:Key"]);
         Assert.Equal("nomaos", configuration["Jwt:Issuer"]);
+    }
+
+    [Fact]
+    public void MergeSecrets_EnvironmentOverridesVault()
+    {
+        const string variable = "MONEVAL_TEST_JWT__KEY";
+        var original = Environment.GetEnvironmentVariable(variable);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, "from-environment");
+            var configuration = new ConfigurationManager();
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:Key"] = "from-appsettings"
+            });
+            configuration.AddEnvironmentVariables(prefix: "MONEVAL_TEST_");
+
+            configuration.MergeSecrets(new Dictionary<string, string?>
+            {
+                ["Jwt:Key"] = "from-vault",
+                ["Jwt:Issuer"] = "nomaos"
+            });
+
+            Assert.Equal("from-environment", configuration["Jwt:Key"]);
+            Assert.Equal("nomaos", configuration["Jwt:Issuer"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, original);
+        }
     }
 
     [Fact]
@@ -149,9 +178,9 @@ public sealed class VaultConfigurationTests
     }
 
     [Theory]
-    [InlineData("moneval/staging/appsetting", "moneval/staging/appsetting")]
-    [InlineData("/moneval/dev/appsetting", "moneval/dev/appsetting")]
-    [InlineData("kv/moneval/prod/appsetting", "moneval/prod/appsetting")]
+    [InlineData("moneval/staging/appsettings", "moneval/staging/appsettings")]
+    [InlineData("/moneval/dev/appsettings", "moneval/dev/appsettings")]
+    [InlineData("kv/moneval/prod/appsettings", "moneval/prod/appsettings")]
     public void SecretPath_NeverDoubleMountsTheMountPoint(string configured, string expected)
     {
         // Mirrors the normalisation in VaultConfigurationExtensions.ReadSecretAsync.
@@ -172,7 +201,7 @@ public sealed class VaultConfigurationTests
         try
         {
             Environment.SetEnvironmentVariable("VAULT_ADDR", "https://vault.example:8200");
-            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsetting" };
+            var options = new VaultOptions { Uri = "", SecretPath = "moneval/staging/appsettings" };
 
             VaultConfigurationExtensions.ApplyEnvironmentOverrides(options);
 
@@ -211,7 +240,7 @@ public sealed class VaultConfigurationTests
         var options = new VaultOptions
         {
             Uri = "https://vault.example:8200",
-            SecretPath = "moneval/dev/appsetting",
+            SecretPath = "moneval/dev/appsettings",
             Token = withCredentials ? "token" : string.Empty,
             RoleId = string.Empty,
             SecretId = string.Empty

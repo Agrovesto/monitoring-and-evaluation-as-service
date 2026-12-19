@@ -9,7 +9,7 @@ using VaultSharp.V1.AuthMethods.Token;
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
 /// <summary>
-/// Loads secrets from HashiCorp Vault (KV v1/v2) into <see cref="IConfiguration"/> before the
+/// Loads secrets from HashiCorp Vault KV v2 into <see cref="IConfiguration"/> before the
 /// rest of the host is built.
 ///
 /// Precedence, highest wins:
@@ -61,6 +61,8 @@ public static class VaultConfigurationExtensions
                 new KeyValuePair<string, object?>("vault.path", "disabled"));
             return options;
         }
+
+        options.EnsureSupportedKvVersion();
 
         if (!options.IsConfigured)
         {
@@ -116,6 +118,39 @@ public static class VaultConfigurationExtensions
         options.Token = FirstNonEmpty(
             options.Token,
             Environment.GetEnvironmentVariable("VAULT_TOKEN"));
+    }
+
+
+    /// <summary>
+    /// Registers the complete Vault configuration resolved and used during startup.
+    /// Health checks must observe the same URI, credentials and policy options as the
+    /// successful startup read.
+    /// </summary>
+    public static IServiceCollection ConfigureResolvedVaultOptions(
+        this IServiceCollection services,
+        VaultOptions resolvedOptions)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(resolvedOptions);
+
+        services.Configure<VaultOptions>(options =>
+        {
+            options.Enabled = resolvedOptions.Enabled;
+            options.Uri = resolvedOptions.Uri;
+            options.RoleId = resolvedOptions.RoleId;
+            options.SecretId = resolvedOptions.SecretId;
+            options.Token = resolvedOptions.Token;
+            options.TokenFile = resolvedOptions.TokenFile;
+            options.MountPoint = resolvedOptions.MountPoint;
+            options.SecretPath = resolvedOptions.SecretPath;
+            options.KvVersion = resolvedOptions.KvVersion;
+            options.FailOnError = resolvedOptions.FailOnError;
+            options.Namespace = resolvedOptions.Namespace;
+            options.HealthCacheSeconds = resolvedOptions.HealthCacheSeconds;
+            options.RequiredKeys = resolvedOptions.RequiredKeys;
+        });
+
+        return services;
     }
 
     /// <summary>Reads the configured secret and flattens it into configuration key/value pairs.</summary>
@@ -268,7 +303,7 @@ public static class RequiredKeyValidator
         {
             throw new VaultConfigurationException(
                 "Required configuration keys are missing: " + string.Join(", ", missing) +
-                ". Check the Vault secret (kv/moneval/<env>/appsetting) or the NOMAOS_ environment variables.");
+                ". Check the Vault secret (kv/moneval/<env>/appsettings) or the NOMAOS_ environment variables.");
         }
     }
 }

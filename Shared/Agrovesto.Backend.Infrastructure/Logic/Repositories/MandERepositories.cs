@@ -15,13 +15,13 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories
     public interface IMandERepositories
     {
         Task<List<MandEActivityType>> GetActivityTypesAsync(string businessCode, ListQueryParams query);
-        Task<List<MandESubActivity>> GetSubActivitiesByTypeAsync(long activityTypeId);
-        Task<List<MandEFieldDefinition>> GetFieldsAsync(long subActivityId);
+        Task<List<MandESubActivity>> GetSubActivitiesByTypeAsync(long activityTypeId, string businessCode, string? organizationCode);
+        Task<List<MandEFieldDefinition>> GetFieldsAsync(long subActivityId, string businessCode, string? organizationCode);
         Task CreateActivityTypes(MandEActivityType entry);
         Task CreateActivityTypesSubActivities(MandESubActivity entry);
         Task<MandEFieldDefinition> AddFieldDefinitionAsync(MandEFieldDefinition field);
         Task<IEnumerable<MandEFieldDefinition>> AddBulkFieldDefinitionAsync(IEnumerable<MandEFieldDefinition> fields);
-        Task<List<MandESubActivity>> GetSubActivitiesAsync(long subactivityId);
+        Task<List<MandESubActivity>> GetSubActivitiesAsync(long subactivityId, string businessCode, string? organizationCode);
     }
 
     public class MandERepositories : IMandERepositories
@@ -76,13 +76,32 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories
             }
             return null;
         }
-        public Task<List<MandESubActivity>> GetSubActivitiesByTypeAsync(long activityTypeId) =>
-            _db.MandESubActivities.AsNoTracking().Where(x => x.MandEActivityTypeId == activityTypeId).OrderBy(x => x.Name).ToListAsync();
-        public Task<List<MandESubActivity>> GetSubActivitiesAsync(long subactivityId) =>
-            _db.MandESubActivities.AsNoTracking().Where(x => x.Id == subactivityId).OrderBy(x => x.Name).ToListAsync();
+        public Task<List<MandESubActivity>> GetSubActivitiesByTypeAsync(
+            long activityTypeId, string businessCode, string? organizationCode) =>
+            _db.MandESubActivities.AsNoTracking()
+                .Where(x => x.MandEActivityTypeId == activityTypeId &&
+                            x.BelongToBusinessCode == businessCode &&
+                            (string.IsNullOrWhiteSpace(organizationCode) || x.OrganizationCode == organizationCode))
+                .OrderBy(x => x.Name)
+                .ToListAsync();
 
-        public Task<List<MandEFieldDefinition>> GetFieldsAsync(long subActivityId) =>
-            _db.MandEFieldDefinitions.AsNoTracking().Where(x => x.MandESubActivityId == subActivityId).OrderBy(x => x.Label).ToListAsync();
+        public Task<List<MandESubActivity>> GetSubActivitiesAsync(
+            long subactivityId, string businessCode, string? organizationCode) =>
+            _db.MandESubActivities.AsNoTracking()
+                .Where(x => x.Id == subactivityId &&
+                            x.BelongToBusinessCode == businessCode &&
+                            (string.IsNullOrWhiteSpace(organizationCode) || x.OrganizationCode == organizationCode))
+                .OrderBy(x => x.Name)
+                .ToListAsync();
+
+        public Task<List<MandEFieldDefinition>> GetFieldsAsync(
+            long subActivityId, string businessCode, string? organizationCode) =>
+            _db.MandEFieldDefinitions.AsNoTracking()
+                .Where(x => x.MandESubActivityId == subActivityId &&
+                            x.BelongToBusinessCode == businessCode &&
+                            (string.IsNullOrWhiteSpace(organizationCode) || x.OrganizationCode == organizationCode))
+                .OrderBy(x => x.Label)
+                .ToListAsync();
     }
 
     public interface IActivityEntryRepository
@@ -114,7 +133,8 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories
 
         public Task<List<MandEFarmActivity>> GetMandELogsAsync(ListQueryParams args)
         {
-            var query = _db.MandEFarmActivities.AsNoTracking();
+            var query = _db.MandEFarmActivities.AsNoTracking()
+                .Where(x => x.BelongToBusinessCode == args.businessCode);
 
             if (!string.IsNullOrWhiteSpace(args.organizationCode))
             {
@@ -130,7 +150,8 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Repositories
         {
             var query = _db.MandEFarmActivities
                 .AsNoTracking()
-                .Where(x => x.MandESubActivityId == subActivityId);
+                .Where(x => x.MandESubActivityId == subActivityId &&
+                            x.BelongToBusinessCode == args.businessCode);
 
             if (!string.IsNullOrWhiteSpace(args.organizationCode))
             {

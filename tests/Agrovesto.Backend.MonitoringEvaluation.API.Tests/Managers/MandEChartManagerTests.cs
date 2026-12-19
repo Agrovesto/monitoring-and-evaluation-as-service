@@ -16,6 +16,7 @@ public sealed class MandEChartManagerTests
     public async Task CreateChartAsync_PersistsDefinition()
     {
         var harness = new MandEManagerHarness();
+        harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
 
         var id = await harness.Manager.CreateChartAsync(1, new CreateMandEChartDto
         {
@@ -23,7 +24,7 @@ public sealed class MandEChartManagerTests
             XKey = "region",
             YKey = "total",
             GroupByKey = "crop"
-        });
+        }, MandEManagerHarness.Query());
 
         var chart = Assert.Single(harness.Repository.Charts);
         Assert.Equal(id, chart.Id);

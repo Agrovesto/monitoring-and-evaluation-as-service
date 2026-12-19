@@ -1,17 +1,14 @@
-using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 
 /// <summary>
 /// Startup probe: healthy only once the host has finished booting (configuration loaded,
-/// migrations verified, request pipeline built). Used by orchestrators to wait before
+/// host services initialized, request pipeline built). Used by orchestrators to wait before
 /// routing traffic, and reported separately so a failed boot is visible even when the
 /// process is still alive.
 /// </summary>
-public sealed class StartupReadinessHealthCheck(
-    IOptions<ProbeOptions> probeOptions) : IHealthCheck
+public sealed class StartupReadinessHealthCheck : IHealthCheck
 {
     public Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken = default)
@@ -28,14 +25,14 @@ public sealed class StartupReadinessHealthCheck(
 
         if (state == Observability.StartupTracker.State.Failed)
         {
-            data["error"] = Observability.StartupTracker.LastError;
+            data["error"] = "Startup failed; inspect application logs.";
             return Task.FromResult(HealthCheckResult.Unhealthy(
-                "Startup failed: " + Observability.StartupTracker.LastError, data: data));
+                "Startup failed; inspect application logs.", data: data));
         }
 
         if (state != Observability.StartupTracker.State.Ready)
         {
-            return Task.FromResult(HealthCheckResult.Degraded("Startup in progress.", data: data));
+            return Task.FromResult(HealthCheckResult.Unhealthy("Startup in progress.", data: data));
         }
 
         return Task.FromResult(HealthCheckResult.Healthy("Startup complete.", data));
