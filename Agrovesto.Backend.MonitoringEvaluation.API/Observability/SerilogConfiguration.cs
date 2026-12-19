@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
 using Serilog;
@@ -58,11 +59,24 @@ internal sealed class HostContextEnricher : ILogEventEnricher
 
     public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
     {
-        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty(
+        logEvent.AddPropertyIfAbsent(propertyValueFactory: propertyFactory.CreateProperty(
             "MachineName", _machineName, destructureObjects: false));
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("ProcessId", _processId));
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty(
             "ThreadId", Environment.CurrentManagedThreadId));
+    }
+}
+
+internal sealed class ActivityTraceEnricher : ILogEventEnricher
+{
+    public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
+    {
+        var activity = Activity.Current;
+        if (activity is null || activity.IdFormat != ActivityIdFormat.W3C)
+            return;
+
+        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("TraceId", activity.TraceId.ToHexString()));
+        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("SpanId", activity.SpanId.ToHexString()));
     }
 }
 
@@ -145,6 +159,7 @@ internal static class ObservabilityExtensions
                 .Enrich.WithProperty("ServiceVersion", serviceVersion)
                 .Enrich.WithProperty("Environment", context.HostingEnvironment.EnvironmentName)
                 .Enrich.With(new HostContextEnricher())
+                .Enrich.With(new ActivityTraceEnricher())
                 .MinimumLevel.Is(options.MinimumLevel);
 
             foreach (var (category, level) in DefaultOverrides)
