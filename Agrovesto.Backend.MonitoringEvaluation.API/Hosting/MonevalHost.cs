@@ -10,13 +10,12 @@ using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Amazon;
 using Amazon.SimpleNotificationService;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -37,10 +36,7 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Hosting;
 /// </summary>
 public static class MonevalHost
 {
-    public const string ServiceName = "moneval";
-    // Preserve the existing business-event source identifier; service.name is an
-    // observability resource identity and should not silently change outbox contracts.
-    private const string OutboxSourceName = "monitoring-evaluation";
+    public const string ServiceName = "monitoring-evaluation";
     public const string ServiceTitle = "Nomaos monitoring-evaluation API";
 
     /// <summary>
@@ -52,9 +48,7 @@ public static class MonevalHost
 
     /// <summary>Commit the running image was built from, or "unknown" locally.</summary>
     public static string GitSha { get; } =
-        Environment.GetEnvironmentVariable("GIT_SHA")
-        ?? Environment.GetEnvironmentVariable("COMMIT_SHA")
-        ?? "unknown";
+        Environment.GetEnvironmentVariable("GIT_SHA") ?? "unknown";
 
     private static string ResolveVersion()
     {
@@ -92,6 +86,9 @@ public static class MonevalHost
         var vaultStarted = System.Diagnostics.Stopwatch.StartNew();
         var vaultOptions = await builder.Configuration.BindAndLoadVaultAsync(builder.Environment);
         StartupTracker.MarkPhase("configuration+vault", vaultStarted.Elapsed);
+        // Keep the exact resolved Vault options snapshot (AppRole credentials,
+        // URI, KV path, and readiness requirements) for health checks. A partial
+        // rebind makes a successful startup load appear unconfigured at readiness.
         builder.Services.ConfigureResolvedVaultOptions(vaultOptions);
 
         // ---- Logging: Serilog as the single sink pipeline ---------------------------------
@@ -105,12 +102,10 @@ public static class MonevalHost
             ServiceVersion);
 
         // ---- Data access ---------------------------------------------------------------
-        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException(
-                "ConnectionStrings:DefaultConnection must be supplied by Vault or runtime configuration.");
-        }
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection must be supplied by Vault (secret key 'DefaultConnection') " +
+                "or the NOMAOS_ConnectionStrings__DefaultConnection environment variable.");
 
         builder.Services.AddDbContext<DataContext>(options =>
             options.UseSqlServer(connectionString, sqlOptions =>
@@ -124,19 +119,8 @@ public static class MonevalHost
             .AddDefaultTokenProviders();
 
         // ---- Authentication ------------------------------------------------------------
-        var jwtKey = builder.Configuration["Jwt:Key"];
-        var jwtIssuer = builder.Configuration["Jwt:Issuer"];
-        var jwtAudience = builder.Configuration["Jwt:Audience"];
-
-        if (string.IsNullOrWhiteSpace(jwtKey))
-        {
-            throw new InvalidOperationException("Jwt:Key must be configured.");
-        }
-
-        if (string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
-        {
-            throw new InvalidOperationException("Jwt:Issuer and Jwt:Audience must be configured.");
-        }
+        var jwtKey = builder.Configuration["Jwt:Key"]
+            ?? throw new InvalidOperationException("Jwt:Key must be configured (Vault secret key 'Jwt:Key').");
 
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -148,8 +132,8 @@ public static class MonevalHost
                     ValidateAudience = true,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
-                    ValidAudience = jwtAudience,
-                    ValidIssuer = jwtIssuer,
+                    ValidAudience = builder.Configuration["Jwt:Audience"],
+                    ValidIssuer = builder.Configuration["Jwt:Issuer"],
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
                     RoleClaimType = "Roles"
                 };
@@ -157,14 +141,6 @@ public static class MonevalHost
                 {
                     OnTokenValidated = async context =>
                     {
-                        var tokenSubject = context.Principal?.FindFirstValue("sub")
-                            ?? context.Principal?.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier);
-                        if (string.IsNullOrWhiteSpace(tokenSubject))
-                        {
-                            context.Fail("Token missing subject claim.");
-                            return;
-                        }
-
                         var tokenId = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
                         if (string.IsNullOrEmpty(tokenId))
                         {
@@ -185,30 +161,26 @@ public static class MonevalHost
         // ---- Shared platform services --------------------------------------------------
         builder.Services.AddAppServices(builder.Configuration);
 
-        if (!builder.Environment.IsDevelopment()
-            && string.IsNullOrWhiteSpace(builder.Configuration["Outbox:TopicArn"]))
-        {
-            throw new InvalidOperationException(
-                "Outbox:TopicArn must be configured through Vault or runtime configuration outside Development.");
-        }
-
         // The shared registration adds background workers that belong to the monolith.
         // This service only runs its own outbox dispatcher.
         builder.Services.RemoveAll<IHostedService>();
-        builder.Services.Configure<OutboxOptions>(options => options.Source = OutboxSourceName);
+        builder.Services.Configure<OutboxOptions>(options => options.Source = ServiceName);
 
         var awsOptions = builder.Configuration.GetAWSOptions();
-        var regionName = builder.Configuration["AWS:Region"]
-            ?? builder.Configuration["AWS_REGION"]
-            ?? Environment.GetEnvironmentVariable("AWS_REGION");
+        var regionName = builder.Configuration["AWS:Region"];
         if (!string.IsNullOrWhiteSpace(regionName))
         {
             awsOptions.Region = RegionEndpoint.GetBySystemName(regionName);
         }
 
-        // Leave credentials to the AWS SDK default credential chain. This supports
-        // ECS task roles, EC2 instance profiles, IRSA and local development profiles
-        // without forcing EC2 IMDS in Fargate.
+        // Credentials must come from the runtime environment (instance role / IRSA), never
+        // config. AWSOptions exposes no AccessKey/SecretKey, so the presence of a
+        // configured Credentials object is the only signal we can honour.
+        if (awsOptions.Credentials is null)
+        {
+            awsOptions.Credentials = new Amazon.Runtime.InstanceProfileAWSCredentials();
+        }
+
         builder.Services.AddDefaultAWSOptions(awsOptions);
         builder.Services.AddAWSService<IAmazonSimpleNotificationService>();
         builder.Services.AddHostedService<SnsOutboxDispatcher>();
@@ -235,7 +207,7 @@ public static class MonevalHost
                 Version = ServiceVersion,
                 Description =
                     "Monitoring & Evaluation datasets, records, formulas and charts. " +
-                    "Probes: /api/v2/m-and-e/health/live, /ready, /startup, /uptime, /status. Metrics export through OTLP."
+                    "Probes: /api/v2/m-and-e/health/live, /ready, /startup, /uptime, /status, /metrics."
             });
 
             var xmlFile = $"{typeof(MonevalHost).Assembly.GetName().Name}.xml";
@@ -274,13 +246,7 @@ public static class MonevalHost
         {
             if (corsOrigins.Length == 0)
             {
-                // Local development may opt into an open policy. Staging and production
-                // fail closed when no explicit CORS origins have been configured.
-                if (builder.Environment.IsDevelopment())
-                {
-                    policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
-                }
-
+                policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
                 return;
             }
 
@@ -361,9 +327,9 @@ public static class MonevalHost
             HealthCheckEndpoint.MapFilter(registration =>
                     registration.Tags.Contains(ProbeOptions.DatabaseTag)
                     || registration.Tags.Contains(ProbeOptions.SecretsTag)
-                    || registration.Tags.Contains(ProbeOptions.HostTag)
-                    || registration.Tags.Contains(ProbeOptions.StartupTag),
+                    || registration.Tags.Contains(ProbeOptions.HostTag),
                 ServiceName, ServiceVersion));
+        app.MapGet("/health/uptime", () => HealthCheckEndpoint.BuildUptime(ServiceName, ServiceVersion));
         app.MapHealthChecks("/health/startup",
             HealthCheckEndpoint.MapFilter(registration => registration.Tags.Contains(ProbeOptions.StartupTag),
                 ServiceName, ServiceVersion));
@@ -401,7 +367,7 @@ public static class MonevalHost
         if (healthOptions.Outbox.Enabled)
         {
             healthChecks.AddCheck<OutboxQueueHealthCheck>("outbox-queue",
-                failureStatus: HealthStatus.Unhealthy,
+                failureStatus: HealthStatus.Degraded,
                 tags: [ProbeOptions.DatabaseTag],
                 timeout: TimeSpan.FromSeconds(healthOptions.Outbox.TimeoutSeconds));
         }

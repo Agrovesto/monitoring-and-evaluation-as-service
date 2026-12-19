@@ -26,12 +26,8 @@ env:
   AWS_REGION: eu-west-1
   ECR_REPOSITORY: agrovesto-dev-moneval
   APP_NAME: moneval-api
-  # global.json sets "rollForward": "disable", so this is the ONLY SDK any
-  # dotnet command will accept -- it is not a minimum. A floating 8.0.x here
-  # resolved to the newest 8.0 patch on the runner (8.0.428) while global.json
-  # demanded 8.0.423, so every job died on its first dotnet invocation with
-  # "A compatible .NET SDK was not found". Keep this equal to global.json.
-  DOTNET_SDK_VERSION: 8.0.423
+  # Keep the installed SDK aligned with global.json (10.0.405).
+  DOTNET_SDK_VERSION: 10.0.405
   SOLUTION_PATH: Nomaos.MonitoringEvaluation.sln
   TEST_PROJECT: tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests.csproj
   DOTNET_NOLOGO: true
@@ -61,7 +57,6 @@ jobs:
         uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341 # v3.99.0
         with:
           extra_args: --only-verified
-        continue-on-error: true
 
       - name: Trivy repo scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -73,7 +68,6 @@ jobs:
           format: table
           exit-code: "1"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
   # =========================================================================
   # PR: IaC scan (Checkov)
@@ -160,35 +154,11 @@ jobs:
             echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
 
-            # 4. Keep the security gate enforced, with one accepted exception.
-            #
-            # SixLabors.ImageSharp is pinned at 3.1.11 on purpose. Every patched
-            # version in the 3.x line (3.2.0+) ships a SixLabors_ValidateLicense
-            # MSBuild target that refuses to build without a commercial key, and
-            # 3.2.0 is the only patch point for these advisories -- so there is no
-            # free version that fixes them. Staying on 3.1.11 was a deliberate
-            # decision; see the ImageSharp block comment in
-            # Shared/Agrovesto.Backend.Infrastructure/Agrovesto.Backend.Infrastructure.csproj.
-            #
-            # This drops ONLY that package's record (its "> Package" row and its
-            # severity continuation rows, which carry no package name of their
-            # own). Any High or Critical from any other package still fails.
-            GATE_OUTPUT="$(printf '%s\n' "$VULN_OUTPUT" | awk '
-              /^[ \t]*>[ \t]/ {
-                skip = ($0 ~ /^[ \t]*>[ \t]+SixLabors\.ImageSharp[ \t]/) ? 1 : 0
-              }
-              /^[ \t]*$/ { skip = 0 }
-              { if (!skip) print }
-            ')"
-
-            if printf '%s\n' "$GATE_OUTPUT" |
-            grep -qiE '(^|[[:space:]])(High|Critical)([[:space:]]|$)'; then
-            echo "::error::High/Critical vulnerable NuGet packages detected. Review the upgrade candidates and advisory URLs above."
-            exit 1
-            fi
-
-            if [ "$GATE_OUTPUT" != "$VULN_OUTPUT" ]; then
-            echo "::warning::SixLabors.ImageSharp high-severity advisories are excluded from the gate by an accepted, documented exception (no licence-free patched version exists)."
+            # 4. Enforce the NuGet security gate without package-specific suppression.
+            if printf '%s\n' "$VULN_OUTPUT" |
+              grep -qiE '(^|[[:space:]])(High|Critical)([[:space:]]|$)'; then
+              echo "::error::High/Critical NuGet vulnerabilities detected. Review the advisories and upgrade candidates above."
+              exit 1
             fi
 
             echo "No High/Critical NuGet findings detected."
@@ -292,7 +262,6 @@ jobs:
         env:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        continue-on-error: true
 
       - name: Publish test results
         if: always() && steps.tests.outcome != 'skipped'
@@ -361,7 +330,6 @@ jobs:
             --ignorefile .trivyignore.yaml \
             --exit-code 1 \
             "${APP_NAME}:pr-scan"
-        continue-on-error: true
 
       - name: Trivy image scan (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -374,7 +342,7 @@ jobs:
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
           trivyignores: .trivyignore.yaml
-        continue-on-error: true
+
         # Blocking gate: fail the PR when fixable HIGH/CRITICAL image CVEs remain.
 
       - name: Trivy image scan (JSON report)
@@ -388,7 +356,6 @@ jobs:
           output: trivy-image-report.json
           exit-code: "0"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
       - name: Upload Trivy report
         if: always()
@@ -512,7 +479,6 @@ jobs:
           format: table
           exit-code: "0"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
       - name: Summary
         run: |
