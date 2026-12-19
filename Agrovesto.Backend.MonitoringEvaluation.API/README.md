@@ -75,9 +75,9 @@ The path is defined **per environment in appsettings**, never hardcoded:
 
 | Environment | File | `Vault:SecretPath` | `Vault:FailOnError` |
 |---|---|---|---|
-| Development | `appsettings.Development.json` | `moneval/dev/appsetting` | `false` |
-| Staging | `appsettings.Staging.json` | **`moneval/staging/appsetting`** | `true` |
-| Production | `appsettings.Production.json` | `moneval/prod/appsetting` | `true` |
+| Development | `appsettings.Development.json` | `moneval/dev/appsettings` | `false` |
+| Staging | `appsettings.Staging.json` | **`moneval/staging/appsettings`** | `true` |
+| Production | `appsettings.Production.json` | `moneval/prod/appsettings` | `true` |
 | Any | override | `NOMAOS_Vault__SecretPath=...` | |
 
 Credentials are read from the standard environment variables — **never** from config files:
@@ -224,7 +224,7 @@ Serilog's own diagnostics are piped to stderr through `SelfLog`.
 ```jsonc
 {
   "Vault": {
-    "Enabled": true, "Uri": "", "MountPoint": "kv", "SecretPath": "moneval/staging/appsetting",
+    "Enabled": true, "Uri": "", "MountPoint": "kv", "SecretPath": "moneval/staging/appsettings",
     "KvVersion": 2, "FailOnError": true, "HealthCacheSeconds": 30,
     "RequiredKeys": "Jwt:Key;ConnectionStrings:DefaultConnection"
   },
