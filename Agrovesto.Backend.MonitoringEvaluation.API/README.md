@@ -75,7 +75,7 @@ The path is defined **per environment in appsettings**, never hardcoded:
 
 | Environment | File | `Vault:SecretPath` | `Vault:FailOnError` |
 |---|---|---|---|
-| Development | `appsettings.Development.json` | `moneval/dev/appsetting` | `false` |
+| Development | `appsettings.Development.json` | `moneval/dev/appsettings` | `false` |
 | Staging | `appsettings.Staging.json` | **`moneval/staging/appsettings`** | `true` |
 | Production | `appsettings.Production.json` | `moneval/prod/appsettings` | `true` |
 | Any | override | `NOMAOS_Vault__SecretPath=...` | |
