@@ -87,14 +87,16 @@ internal static class TelemetryRegistration
 
         var sampler = BuildSampler(options, configuration, environment);
         var protocol = options.Protocol;
-        var endpoint = OtlpConfiguration.ResolveEndpoint(configuration) ?? options.Endpoint;
-        var headers = OtlpConfiguration.ResolveHeaders(configuration) ?? options.Headers;
-        var protocolSetting = OtlpConfiguration.ResolveProtocol(configuration);
+        var endpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+        if (string.IsNullOrWhiteSpace(endpoint)) endpoint = options.Endpoint;
+        var headers = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_HEADERS");
+        if (string.IsNullOrWhiteSpace(headers)) headers = options.Headers;
+        var protocolSetting = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_PROTOCOL");
         if (!string.IsNullOrWhiteSpace(protocolSetting))
         {
             protocol = protocolSetting.Trim().ToLowerInvariant() switch
             {
-                "http/protobuf" or "httpprotobuf" => OtlpExportProtocol.HttpProtobuf,
+                "http/protobuf" => OtlpExportProtocol.HttpProtobuf,
                 "grpc" => OtlpExportProtocol.Grpc,
                 _ => throw new InvalidOperationException("OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf or grpc.")
             };
