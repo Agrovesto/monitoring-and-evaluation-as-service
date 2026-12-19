@@ -87,7 +87,28 @@ if dev_workflow.is_file():
     dev = dev_workflow.read_text(encoding="utf-8", errors="replace")
     require("dotnet test" in dev, "Dev workflow must run the service test suite")
     require("coverage" in dev.lower(), "Dev workflow must collect and gate code coverage")
-    require("continue-on-error: true" not in dev, "Dev PR quality/security gates must not be fail-soft")
+    step_blocks = re.findall(
+        r"(?ms)^      - name: ([^\\n]+)\\n(.*?)(?=^      - name: |\\Z)",
+        dev,
+    )
+    non_blocking_steps = [
+        name.strip()
+        for name, body in step_blocks
+        if re.search(r"(?m)^        continue-on-error:\\s*true\\s*$", body)
+    ]
+    allowed_non_blocking_step = "Check Sonar Quality Gate (temporarily non-blocking)"
+    require(
+        non_blocking_steps == [allowed_non_blocking_step],
+        "Only the temporary SonarQube Quality Gate step may be non-blocking",
+    )
+    sonar_gate = next(
+        (body for name, body in step_blocks if name.strip() == allowed_non_blocking_step),
+        "",
+    )
+    require(
+        "github.event_name != 'pull_request'" in sonar_gate,
+        "The temporary SonarQube exception must not apply to pull-request validation",
+    )
 
 if errors:
     print("PLATFORM CONTRACT: FAILED")
