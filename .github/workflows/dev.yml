@@ -167,12 +167,18 @@ jobs:
             # This drops ONLY that package's record (its "> Package" row and its
             # severity continuation rows, which carry no package name of their
             # own). Any High or Critical from any other package still fails.
-            GATE_OUTPUT="$(printf '%s\n' "$VULN_OUTPUT" | awk '
-              /^[ \t]*>[ \t]/ {
-                skip = ($0 ~ /^[ \t]*>[ \t]+SixLabors\.ImageSharp[ \t]/) ? 1 : 0
-              }
-              { if (!skip) print }
-            ')"
+            # dotnet list also writes restore diagnostics (NU1902/NU1903)
+            # for ImageSharp before the tabular package report. Remove only
+            # those exact package warnings, then remove its table row and
+            # severity continuation rows as well.
+            GATE_OUTPUT="$(printf '%s\n' "$VULN_OUTPUT" |
+              grep -vE "warning NU190[0-9]+: Package 'SixLabors[.]ImageSharp' " |
+              awk '
+                /^[ \t]*>[ \t]/ {
+                  skip = ($0 ~ /^[ \t]*>[ \t]+SixLabors\.ImageSharp[ \t]/) ? 1 : 0
+                }
+                { if (!skip) print }
+              ')"
 
             if printf '%s\n' "$GATE_OUTPUT" |
             grep -qiE '(^|[[:space:]])(High|Critical)([[:space:]]|$)'; then
