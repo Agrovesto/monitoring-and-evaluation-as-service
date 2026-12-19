@@ -169,6 +169,14 @@ emit_env() {
   local key="$1"
   local value="$2"
 
+  # Slot-specific listeners are deployment-owned, never app-env-file-owned.
+  case "$key" in
+    ASPNETCORE_URLS|ASPNETCORE_HTTP_PORTS|HEALTHCHECK_PORT)
+      log "ignoring $key from the runtime environment file; blue/green deployment owns this setting"
+      return 0
+      ;;
+  esac
+
   if [[ -n "${EMITTED_ENV_KEYS[$key]+present}" ]]; then
     die "duplicate runtime environment key after normalization: $key"
   fi
@@ -300,6 +308,14 @@ for key, value in values.items():
         raise SystemExit(f"invalid environment key: {key!r}")
 
     output_key = aliases.get(key, key)
+
+    # The blue/green deploy script sets these values for the selected slot.
+    if output_key in {
+        "ASPNETCORE_URLS",
+        "ASPNETCORE_HTTP_PORTS",
+        "HEALTHCHECK_PORT",
+    }:
+        continue
 
     if output_key in seen:
         raise SystemExit(
@@ -455,6 +471,35 @@ ensure_network_attached() {
 }
 
 # ---------------------------------------------------------------------------
+# SLOT PORT CONTRACT
+# ---------------------------------------------------------------------------
+
+assert_candidate_port_environment() {
+  local container="$1"
+  local port="$2"
+  local configured
+  local expected
+  local key
+  local actual
+
+  configured="$(
+    docker inspect "$container" \
+      --format '{{range .Config.Env}}{{println .}}{{end}}'
+  )" || die "cannot inspect runtime port configuration for $container"
+
+  for expected in \
+    "ASPNETCORE_URLS=http://+:${port}" \
+    "ASPNETCORE_HTTP_PORTS=${port}" \
+    "HEALTHCHECK_PORT=${port}"; do
+    key="${expected%%=*}"
+    actual="$(awk -F= -v key="$key" '$1 == key { print }' <<< "$configured")"
+
+    [[ "$actual" == "$expected" ]] ||
+      die "$container has an unexpected $key value; expected the selected blue/green port"
+  done
+}
+
+# ---------------------------------------------------------------------------
 # DOCKER HEALTH CHECK
 # ---------------------------------------------------------------------------
 
@@ -566,7 +611,13 @@ diagnose_candidate() {
 
   log "========== CANDIDATE PORT CONFIGURATION =========="
   docker inspect "$container" \
-    --format '{{json .NetworkSettings.Ports}}' 2>&1 || true
+    --format 'Exposed={{json .Config.ExposedPorts}} Published={{json .NetworkSettings.Ports}}' \
+    2>&1 || true
+
+  log "========== EFFECTIVE SLOT PORT ENVIRONMENT =========="
+  docker inspect "$container" \
+    --format '{{range .Config.Env}}{{println .}}{{end}}' 2>&1 |
+    grep -E '^(ASPNETCORE_URLS|ASPNETCORE_HTTP_PORTS|HEALTHCHECK_PORT)=' || true
 
   log "========== DOCKER HEALTH HISTORY =========="
   docker inspect "$container" \
@@ -826,6 +877,8 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --name "$TARGET_CONTAINER" \
     --restart unless-stopped \
     --network nomaos_edge \
+    --expose "$BLUE_PORT" \
+    --expose "$GREEN_PORT" \
     --env-file "$RUNTIME_ENV_FILE" \
     --env "ASPNETCORE_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "AWS_REGION=$AWS_REGION" \
@@ -837,6 +890,8 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --env "GIT_SHA=$COMMIT_SHA" \
     --volume "$NOMAOS_STATE_DIR/logs/$APP_NAME/$TARGET:/app/logs" \
     "$DEPLOY_IMAGE" >/dev/null
+
+  assert_candidate_port_environment "$TARGET_CONTAINER" "$TARGET_PORT"
 
   log "attaching candidate to the data network before startup"
 
