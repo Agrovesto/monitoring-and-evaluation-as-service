@@ -2,7 +2,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.CommandLine;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Configuration.Memory;
-using Microsoft.Extensions.Configuration.UserSecrets;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 
@@ -40,9 +39,15 @@ public static class SecretConfigurationExtensions
         var insertionIndex = configuration.Sources.Count;
         for (var index = 0; index < configuration.Sources.Count; index++)
         {
-            if (configuration.Sources[index] is UserSecretsConfigurationSource
-                or EnvironmentVariablesConfigurationSource
-                or CommandLineConfigurationSource)
+            var source = configuration.Sources[index];
+            var isUserSecretsSource = string.Equals(
+                source.GetType().Name,
+                "UserSecretsConfigurationSource",
+                StringComparison.Ordinal);
+
+            if (isUserSecretsSource
+                || source is EnvironmentVariablesConfigurationSource
+                || source is CommandLineConfigurationSource)
             {
                 insertionIndex = index;
                 break;
