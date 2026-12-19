@@ -59,7 +59,7 @@ internal sealed class HostContextEnricher : ILogEventEnricher
 
     public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
     {
-        logEvent.AddPropertyIfAbsent(propertyValueFactory: propertyFactory.CreateProperty(
+        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty(
             "MachineName", _machineName, destructureObjects: false));
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("ProcessId", _processId));
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty(
