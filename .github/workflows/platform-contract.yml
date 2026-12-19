@@ -1,4 +1,4 @@
-name: Platform Contract - .NET 10, Tests and NuGet Audit
+name: Platform Contract - .NET 10, Architecture and NuGet Audit
 
 on:
   pull_request:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   contract-build-test-audit:
-    name: Platform contract, build, tests and dependency audit
+    name: Platform contract, build and dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -40,10 +40,10 @@ jobs:
       - name: Build complete solution
         run: dotnet build Nomaos.MonitoringEvaluation.sln --configuration Release --no-restore
 
-      - name: Run all solution tests with coverage
-        run: dotnet test Nomaos.MonitoringEvaluation.sln --configuration Release --no-build --logger "trx;LogFileName=platform-tests.trx" --collect:"XPlat Code Coverage" --results-directory ./coverage
+      # Runtime tests and coverage run once in the dedicated Tests + Coverage job in dev.yml.
+      # Keep this workflow focused on architecture validation, full-solution build and NuGet auditing.
 
-      - name: Report vulnerable and outdated packages
+       - name: Report vulnerable and outdated packages
         if: steps.setup-dotnet.outcome == 'success'
         shell: bash
         run: |
@@ -61,14 +61,12 @@ jobs:
             cat nuget-outdated.txt
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish test results and coverage
+      - name: Publish NuGet audit output
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: platform-contract-test-results
+          name: platform-contract-audit-results
           path: |
-            coverage/**
-            **/TestResults/**
             nuget-vulnerable.txt
             nuget-outdated.txt
           if-no-files-found: warn
