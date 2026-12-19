@@ -1,12 +1,18 @@
-[build]
-src = ".."
-target = "Release"
-
-[test]
-collect = ["XPlat Code Coverage"]
-
-[coverage]
-# Only measure the service code; the shared platform projects are tested by the monolith.
-include = ["[Agrovesto.Backend.MonitoringEvaluation.API]*"]
-exclude = ["[*]Agrovesto.Backend.MonitoringEvaluation.API.Tests.*", "[xunit.*]*", "[Moq]*"]
-skip-test-classes = true
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>opencover</Format>
+          <!-- Limit instrumentation to the M&amp;E API assembly. The shared platform
+               projects are covered by their owning repositories and monolith tests. -->
+          <Include>[Agrovesto.Backend.MonitoringEvaluation.API]*</Include>
+          <Exclude>[Agrovesto.Backend.MonitoringEvaluation.API.Tests]*</Exclude>
+          <ExcludeByFile>**/Migrations/**/*.cs</ExcludeByFile>
+          <SkipAutoProps>true</SkipAutoProps>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

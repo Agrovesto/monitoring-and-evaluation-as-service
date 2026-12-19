@@ -266,14 +266,23 @@ jobs:
       - name: Build
         run: dotnet build "${{ env.SOLUTION_PATH }}" -c Release --no-restore
 
-      - name: Test with coverage
+      - name: Test with scoped coverage
         id: tests
+        timeout-minutes: 12
         run: |
+          set -euo pipefail
           dotnet test "${{ env.TEST_PROJECT }}" -c Release --no-build \
             --logger "trx;LogFileName=test-results.trx" \
             --collect:"XPlat Code Coverage" \
-            --results-directory ./coverage \
-            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+            --settings tests/coverlet.runsettings \
+            --results-directory ./coverage
+
+          COVERAGE_REPORT="$(find ./coverage -type f -name coverage.opencover.xml -print -quit)"
+          if [[ -z "$COVERAGE_REPORT" || ! -s "$COVERAGE_REPORT" ]]; then
+            echo "::error::Coverlet did not produce a non-empty OpenCover report."
+            exit 1
+          fi
+          echo "OpenCover report generated: $COVERAGE_REPORT"
 
       - name: SonarQube end
         if: ${{ always() && github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' && steps.tests.outcome != 'skipped' }}
