@@ -1,5 +1,6 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
 
