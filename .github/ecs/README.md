@@ -33,27 +33,33 @@ The task definition template is `.github/ecs/task-definition.template.json`. It 
 
 ## Vault
 
-The service authenticates with AppRole using `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID` injected into the task by ECS. The KV v2 mount is `kv`; production uses:
+The service authenticates with AppRole using `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID` injected into the task by ECS. `Vault:Uri` is left blank in production appsettings so the injected `VAULT_ADDR` secret is the effective endpoint. The KV v2 mount is `kv`; production uses:
 
 ```text
 kv/moneval/prod/appsettings
 ```
 
-Development and staging use the staging secret:
+Development uses its development secret:
 
 ```text
 kv/moneval/staging/appsettings
 ```
 
-`Vault:SecretPath` accepts the full mount-prefixed path. The host removes the mount prefix before calling VaultSharp. By default, `Development`/`dev` and `Staging` resolve to the `staging` path; `Production`/`prod` resolve to the `prod` path. Local `Development`/`dev` skips Vault unless `Vault:Enabled=true` is set. Store the normal application configuration keys there, including `ConnectionStrings:DefaultConnection`, `Redis:ConnectionString`, JWT settings, and `Outbox:TopicArn`. ECS injects the AppRole values and, if configured, OTLP authorization headers through Secrets Manager.
+Staging uses:
+
+```text
+kv/moneval/staging/appsettings
+```
+
+`Vault:SecretPath` is the path within the `kv` mount and should not include the mount name. By default, `Development`/`dev` and `Staging` resolve to the `staging` path; `Production`/`prod` resolve to the `prod` path. Local `Development`/`dev` skips Vault unless `Vault:Enabled=true` is set. Store the normal application configuration keys there, including `ConnectionStrings:DefaultConnection`, `Redis:ConnectionString`, JWT settings, and `Outbox:TopicArn`. ECS injects the AppRole values and, if configured, OTLP authorization headers through Secrets Manager.
 
 ## Telemetry, logs, and availability
 
 - OpenTelemetry traces include ASP.NET Core requests, outbound `HttpClient` calls, and SQL client calls. The resource service name is `moneval`. The endpoint and protocol are set through the standard `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL` variables; production defaults to HTTP/protobuf through Alloy. The trace sampling ratio is configurable.
-- OpenTelemetry metrics are exposed for Prometheus scraping at `GET /metrics`. Restrict the endpoint to the private monitoring network/security group.
-- Health endpoints are `GET /health/live` (process-only liveness), `GET /health/ready` (readiness, including SQL Server), and `GET /health` (all registered checks). Health responses include process uptime in seconds. Docker/ECS container health checks use `/health/live` so a dependency outage does not cause a task-restart loop; configure the ECS load-balancer target-group health path as `/health/ready` so unready tasks stop receiving traffic.
+- OpenTelemetry metrics are exported through OTLP. A Prometheus pull endpoint is not currently implemented; the API `/metrics` route returns `501 Not Implemented` rather than a false exposition payload.
+- Health endpoints are `GET /health/live` (process-only liveness), `GET /health/ready` (readiness, including SQL Server), and `GET /health` (all registered checks). Health responses include process uptime in seconds. Docker liveness uses `/health/live`; the ECS task health check and load-balancer target-group health path use `/health/ready` so tasks with missing secrets or database schema are not considered ready.
 - Application logs are structured JSON on stdout and include `service_name`, `service_environment`, `trace_id`, and `span_id`. Legacy `ILogService` business logs use the same host logger rather than opening a separate Elasticsearch/file sink. ECS forwards stdout to the configured CloudWatch log group. The existing Promtail/Loki pipeline collects that task log stream and sends it to Alloy; this service does not push logs directly to Loki.
-- Prometheus scrape availability can be calculated from its `up` series, for example `100 * avg_over_time(up{job="moneval"}[30d])`. The service also exposes a `service.uptime` gauge, rendered in Prometheus with a seconds unit.
+- The service exports a `service.uptime` metric through OTLP. A downstream collector may expose it to Prometheus according to the collector pipeline; this API does not serve a Prometheus scrape endpoint.
 
 ### Alloy and Loki endpoints
 
@@ -89,4 +95,4 @@ pipeline_stages:
       level:
 ```
 
-Prometheus must be able to reach the task on port `8080` at path `/metrics`; the ECS service security group should allow that only from the Prometheus/collector network.
+The ECS task sends traces, metrics and logs to the configured OTLP collector. No inbound Prometheus scrape rule is required.

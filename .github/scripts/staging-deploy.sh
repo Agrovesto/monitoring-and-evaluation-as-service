@@ -828,6 +828,7 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --network nomaos_edge \
     --env-file "$RUNTIME_ENV_FILE" \
     --env "ASPNETCORE_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
+    --env "AWS_REGION=$AWS_REGION" \
     --env "DOTNET_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "ASPNETCORE_URLS=http://+:${TARGET_PORT}" \
     --env "ASPNETCORE_HTTP_PORTS=${TARGET_PORT}" \

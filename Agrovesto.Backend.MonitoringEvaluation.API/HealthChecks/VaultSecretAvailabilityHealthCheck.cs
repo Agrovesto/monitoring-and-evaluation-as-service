@@ -41,7 +41,7 @@ public sealed class VaultSecretAvailabilityHealthCheck(
 
         if (snapshot.LastError is not null)
         {
-            data["last_error"] = snapshot.LastError;
+            data["last_error"] = "Vault secret loading failed; inspect application logs.";
         }
 
         if (snapshot.LastSuccess is null)

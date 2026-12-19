@@ -75,7 +75,75 @@ def _read_json(request: Request, opener=urlopen) -> tuple[int, dict]:
     return status, payload
 
 
-def _vault_request_context(values: dict[str, str]) -> tuple[str, str, dict[str, str], str, str]:
+
+def _lookup_case_insensitive(mapping: dict, key: str):
+    wanted = key.casefold()
+    return next((value for name, value in mapping.items()
+                 if isinstance(name, str) and name.casefold() == wanted), None)
+
+
+def _secret_value(secret_data: dict, key: str):
+    # Support flattened IConfiguration keys and nested Vault KV JSON objects.
+    flat = _lookup_case_insensitive(secret_data, key)
+    if flat is not None:
+        return flat
+
+    current = secret_data
+    for segment in key.split(":"):
+        if not isinstance(current, dict):
+            return None
+        current = _lookup_case_insensitive(current, segment)
+        if current is None:
+            return None
+    return current
+
+
+def _runtime_value(values: dict[str, str], key: str):
+    env_key = key.replace(":", "__")
+    for candidate in (env_key, f"NOMAOS_{env_key}"):
+        value = values.get(candidate)
+        if isinstance(value, str) and value.strip():
+            return value
+    return None
+
+
+def validate_required_configuration(secret_data: dict, values: dict[str, str]) -> None:
+    """Fail before deployment when the host cannot construct its JWT or SQL services."""
+    required_keys = (
+        "Jwt:Key",
+        "Jwt:Issuer",
+        "Jwt:Audience",
+        "ConnectionStrings:DefaultConnection",
+        "Outbox:TopicArn",
+    )
+    missing = []
+    for key in required_keys:
+        from_vault = _secret_value(secret_data, key)
+        from_environment = _runtime_value(values, key)
+        # Runtime environment variables are registered after the Vault provider
+        # and therefore have higher precedence in the application.
+        available = (
+            from_environment
+            if isinstance(from_environment, str) and from_environment.strip()
+            else from_vault
+        )
+        if not isinstance(available, str) or not available.strip():
+            missing.append(key)
+
+    if missing:
+        raise VaultPreflightError(
+            "Required application configuration is missing from the Vault KV secret "
+            "and runtime environment: " + ", ".join(missing)
+        )
+
+    jwt_key = _runtime_value(values, "Jwt:Key") or _secret_value(secret_data, "Jwt:Key")
+    if not isinstance(jwt_key, str) or len(jwt_key.encode("utf-8")) < 32:
+        raise VaultPreflightError(
+            "JWT configuration key Jwt:Key must contain at least 32 UTF-8 bytes for HS256."
+        )
+
+def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
+    """Authenticate to AppRole and verify read access to the configured KV v2 secret."""
     vault_addr = values.get("VAULT_ADDR", "").strip().rstrip("/")
     parsed = urlsplit(vault_addr)
     if parsed.scheme not in ("https", "http") or not parsed.netloc:

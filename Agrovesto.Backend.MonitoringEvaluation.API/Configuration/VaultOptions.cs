@@ -36,7 +36,7 @@ public sealed class VaultOptions
     /// </summary>
     public string SecretPath { get; set; } = string.Empty;
 
-    /// <summary>1 or 2. KV v2 (the default) nests values under <c>data.data</c>.</summary>
+    /// <summary>This service requires KV v2; its API nests values under <c>data.data</c>.</summary>
     public int KvVersion { get; set; } = 2;
 
     /// <summary>Abort startup when secrets cannot be loaded. Recommended in staging/prod.</summary>
@@ -54,6 +54,15 @@ public sealed class VaultOptions
     public string[] RequiredKeysArray =>
         (RequiredKeys ?? string.Empty)
         .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    internal void EnsureSupportedKvVersion()
+    {
+        if (KvVersion != 2)
+        {
+            throw new VaultConfigurationException(
+                "Moneval requires a Vault KV v2 mount (Vault:KvVersion must be 2).");
+        }
+    }
 
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(Uri)

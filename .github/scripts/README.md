@@ -68,9 +68,9 @@ node. It must have:
   `/opt/nomaos/env/moneval-api.json`.
 
 Keep the runtime environment file root-owned with mode `0600`. It must contain
-non-empty `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID`, plus the
-database connection string as either `DB_CONNECTION_STRING` or
-`ConnectionStrings__DefaultConnection`. `VAULT_ROLE_ID` and
+non-empty `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID`. The SQL
+connection string and JWT key/issuer/audience may be supplied by the KV secret
+or runtime configuration; the preflight validates all required application keys before image pull. `VAULT_ROLE_ID` and
 `VAULT_SECRET_ID` must be Base64-encoded UTF-8 values; the application decodes
 them before calling VaultSharp. `VAULT_ADDR` is the actual HTTP(S) endpoint and
 is not Base64-encoded. Staging leaves `Vault:Uri` blank in
@@ -89,8 +89,8 @@ pull or candidate-container creation, the deployment helper decodes the
 Base64 AppRole values, performs an AppRole login, and verifies read access to
 the KV v2 secret. Credentials and the Vault token are never printed. Invalid
 credentials or missing KV policy access stop deployment before the inactive
-slot is touched. The host-side runtime file supplies AppRole credentials and
-required database configuration.
+slot is touched. The host-side runtime file supplies AppRole credentials. The connection string
+can remain in Vault and is not required to be duplicated in the host file.
 The deployment container receives `ASPNETCORE_ENVIRONMENT=Staging`,
 `COMMIT_SHA`, and `GIT_SHA`. Its container liveness check uses
 `/health/live`; the deploy script separately checks `/health/ready` from the
