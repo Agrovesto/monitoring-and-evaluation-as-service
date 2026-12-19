@@ -79,9 +79,6 @@ LIVE_PATH="/health/live"
 command -v docker >/dev/null 2>&1 ||
   die "Docker is not installed on the EC2 host"
 
-command -v curl >/dev/null 2>&1 ||
-  die "curl is required on the EC2 host"
-
 command -v python3 >/dev/null 2>&1 ||
   die "python3 is required for the Vault AppRole preflight"
 
@@ -527,21 +524,24 @@ wait_for_container_health() {
 
 # ---------------------------------------------------------------------------
 # APPLICATION READINESS CHECK
-# ---------------------------------------------------------------------------
-
-wait_for_http() {
-  local url="$1"
+#
+# Probe the candidate over its own loopback interface. Nginx reaches the
+# candidate by Docker DNS on nomaos_edge, so host-port publication is not
+# required for the blue/green release path.
+wait_for_container_http() {
+  local container="$1"
+  local port="$2"
+  local path="$3"
   local attempt
 
   for ((attempt = 1; attempt <= 30; attempt++)); do
-    if curl \
+    if docker exec "$container" curl \
       --fail \
       --silent \
       --show-error \
-      --connect-timeout 5 \
-      --max-time 15 \
-      "$url" >/dev/null 2>&1; then
-
+      --connect-timeout 3 \
+      --max-time 10 \
+      "http://127.0.0.1:${port}${path}" >/dev/null 2>&1; then
       return 0
     fi
 
@@ -551,14 +551,10 @@ wait_for_http() {
   return 1
 }
 
-# ---------------------------------------------------------------------------
 # CANDIDATE DIAGNOSTICS
-# ---------------------------------------------------------------------------
-
 diagnose_candidate() {
   local container="$1"
-  local ready_url="$2"
-  local live_url="$3"
+  local port="$2"
 
   log "========== CANDIDATE CONTAINER STATE =========="
 
@@ -570,6 +566,12 @@ diagnose_candidate() {
 
   docker inspect "$container" \
     --format '{{json .NetworkSettings.Networks}}' \
+    2>&1 || true
+
+  log "========== CANDIDATE PORT CONFIGURATION =========="
+
+  docker inspect "$container" \
+    --format '{{json .NetworkSettings.Ports}}' \
     2>&1 || true
 
   log "========== DOCKER HEALTH HISTORY =========="
@@ -584,16 +586,20 @@ diagnose_candidate() {
 
   log "========== APPLICATION LIVENESS RESPONSE =========="
 
-  curl --silent --show-error --include --max-time 10 \
-    "$live_url" 2>&1 || true
+  docker exec "$container" curl --silent --show-error --include --max-time 10 \
+    "http://127.0.0.1:${port}${LIVE_PATH}" 2>&1 || true
 
   log "========== APPLICATION READINESS RESPONSE =========="
 
-  curl --silent --show-error --include --max-time 15 \
-    "$ready_url" 2>&1 || true
+  docker exec "$container" curl --silent --show-error --include --max-time 15 \
+    "http://127.0.0.1:${port}${READY_PATH}" 2>&1 || true
+
+  log "========== NGINX-TO-CANDIDATE RESPONSE =========="
+
+  docker exec "$NGINX_CONTAINER" wget -S -O /dev/null --timeout=5 \
+    "http://${container}:${port}${READY_PATH}" 2>&1 || true
 }
 
-# ---------------------------------------------------------------------------
 # ACTIVE SLOT AND TARGET SELECTION
 # ---------------------------------------------------------------------------
 
@@ -825,7 +831,6 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   docker create \
     --name "$TARGET_CONTAINER" \
     --restart unless-stopped \
-    --publish "127.0.0.1:${TARGET_PORT}:${TARGET_PORT}" \
     --network nomaos_edge \
     --env-file "$RUNTIME_ENV_FILE" \
     --env "AWS_REGION=$AWS_REGION" \
@@ -905,21 +910,19 @@ fi
 
 # ---------------------------------------------------------------------------
 # APPLICATION READINESS
-# ---------------------------------------------------------------------------
+log "checking application readiness inside ${TARGET_CONTAINER}: http://127.0.0.1:${TARGET_PORT}${READY_PATH}"
 
-READY_URL="http://127.0.0.1:${TARGET_PORT}${READY_PATH}"
-LIVE_URL="http://127.0.0.1:${TARGET_PORT}${LIVE_PATH}"
+if ! wait_for_container_http \
+  "$TARGET_CONTAINER" \
+  "$TARGET_PORT" \
+  "$READY_PATH"; then
 
-log "checking application readiness: $READY_URL"
-
-if ! wait_for_http "$READY_URL"; then
-  diagnose_candidate "$TARGET_CONTAINER" "$READY_URL" "$LIVE_URL"
-  die "candidate readiness check failed on port $TARGET_PORT"
+  diagnose_candidate "$TARGET_CONTAINER" "$TARGET_PORT"
+  die "candidate readiness check failed inside $TARGET_CONTAINER on port $TARGET_PORT"
 fi
 
 log "application readiness check passed"
 
-# ---------------------------------------------------------------------------
 # NGINX-TO-CONTAINER CONNECTIVITY
 # ---------------------------------------------------------------------------
 
