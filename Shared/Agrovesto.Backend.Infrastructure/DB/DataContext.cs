@@ -154,6 +154,41 @@ namespace Agrovesto.Backend.Infrastructure.DB
             modelBuilder.ApplyConfiguration(new FarmerConfiguration());
             modelBuilder.ApplyConfiguration(new CredentialResetAttemptConfiguration());
 
+            // Explicitly document the existing SQL Server decimal(18,2) mapping.
+            // These settings suppress EF precision warnings without changing column types.
+            modelBuilder.Entity<BundleSubscriptionInterest>(entity =>
+            {
+                entity.Property(x => x.ExpectedEquityPricePerBundle).HasPrecision(18, 2);
+                entity.Property(x => x.ExpectedTotalEquityPrice).HasPrecision(18, 2);
+                entity.Property(x => x.TotalEquityPaid).HasPrecision(18, 2);
+                entity.Property(x => x.EquityPaymentBalanceDeficit).HasPrecision(18, 2);
+                entity.Property(x => x.EquityPlusCommission).HasPrecision(18, 2);
+                entity.Property(x => x.CommissionPrice).HasPrecision(18, 2);
+            });
+
+            modelBuilder.Entity<BusinessBillingInvoice>()
+                .Property(x => x.Amount)
+                .HasPrecision(18, 2);
+
+            modelBuilder.Entity<BusinessPayment>()
+                .Property(x => x.AmountPaid)
+                .HasPrecision(18, 2);
+
+            modelBuilder.Entity<CommitmentPlan>(entity =>
+            {
+                entity.Property(x => x.CommitmentPercentage).HasPrecision(18, 2);
+                entity.Property(x => x.CommitmentValue).HasPrecision(18, 2);
+            });
+
+            modelBuilder.Entity<CooperativeCreditScore>()
+                .Property(x => x.Score)
+                .HasPrecision(18, 2);
+
+            modelBuilder.Entity<DisbursementLineItem>()
+                .Property(x => x.DisbursedQuantity)
+                .HasPrecision(18, 2);
+
+
             modelBuilder.Entity<BusinessWalletProvider>()
      .HasIndex(x => new { x.BusinessCode, x.ProviderId })
      .IsUnique();
