@@ -19,7 +19,14 @@ public sealed class DecimalPrecisionConfigurationTests
         { typeof(CommitmentPlan), nameof(CommitmentPlan.CommitmentPercentage), 18, 2 },
         { typeof(CommitmentPlan), nameof(CommitmentPlan.CommitmentValue), 18, 2 },
         { typeof(CooperativeCreditScore), nameof(CooperativeCreditScore.Score), 18, 2 },
-        { typeof(DisbursementLineItem), nameof(DisbursementLineItem.DisbursedQuantity), 18, 2 }
+        { typeof(AdditionalInputPackageCost), nameof(AdditionalInputPackageCost.Amount), 18, 2 },
+        { typeof(AdditionalInputPackageCost), nameof(AdditionalInputPackageCost.Quantity), 18, 2 },
+        { typeof(Bundle), nameof(Bundle.BundlePrice), 18, 2 },
+        { typeof(Bundle), nameof(Bundle.CommissionPrice), 18, 2 },
+        { typeof(Bundle), nameof(Bundle.BundleEquityPlusCommission), 18, 2 },
+        { typeof(Bundle), nameof(Bundle.BundleEquityPrice), 18, 2 },
+        { typeof(DisbursementLineItem), nameof(DisbursementLineItem.DisbursedQuantity), 18, 2 },
+        { typeof(DisbursementLineItem), nameof(DisbursementLineItem.PendingQuantity), 18, 2 }
     };
 
     [Theory]

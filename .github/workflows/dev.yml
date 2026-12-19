@@ -168,6 +168,12 @@ jobs:
             # severity continuation rows, which carry no package name of their
             # own). Any High or Critical from any other package still fails.
             GATE_OUTPUT="$(printf '%s\n' "$VULN_OUTPUT" | awk '
+              # NuGet emits NU190x diagnostic warnings before the package summary.
+              # The summary below is the authoritative structured result; keeping
+              # the diagnostics here would reintroduce the intentionally excepted
+              # ImageSharp finding before the package-row filter can apply.
+              /warning NU190[0-9]+:/ { next }
+
               /^[ \t]*>[ \t]/ {
                 skip = ($0 ~ /^[ \t]*>[ \t]+SixLabors\.ImageSharp[ \t]/) ? 1 : 0
               }
