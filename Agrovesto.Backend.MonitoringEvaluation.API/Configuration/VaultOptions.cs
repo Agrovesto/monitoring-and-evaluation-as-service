@@ -21,6 +21,18 @@ public sealed class VaultOptions
     /// <summary>Base64-encoded UTF-8 AppRole secret id. Preferred source: <c>VAULT_SECRET_ID</c>.</summary>
     public string SecretId { get; set; } = string.Empty;
 
+    /// <summary>Vault authentication method: approle (default) or aws.</summary>
+    public string AuthMethod { get; set; } = "approle";
+
+    /// <summary>Vault AWS auth role mapped to this ECS task role.</summary>
+    public string AwsRole { get; set; } = string.Empty;
+
+    /// <summary>Region used to sign the regional STS GetCallerIdentity request.</summary>
+    public string AwsRegion { get; set; } = string.Empty;
+
+    /// <summary>Anti-replay server ID configured on the Vault AWS auth mount.</summary>
+    public string AwsIamServerId { get; set; } = string.Empty;
+
     /// <summary>Optional token; replaces AppRole login when supplied (local debugging / CI).</summary>
     public string? Token { get; set; }
 
@@ -69,5 +81,11 @@ public sealed class VaultOptions
         && !string.IsNullOrWhiteSpace(SecretPath)
         && (!string.IsNullOrWhiteSpace(Token)
             || !string.IsNullOrWhiteSpace(TokenFile)
-            || (!string.IsNullOrWhiteSpace(RoleId) && !string.IsNullOrWhiteSpace(SecretId)));
+            || (AuthMethod.Equals("aws", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(AwsRole)
+                && !string.IsNullOrWhiteSpace(AwsRegion)
+                && !string.IsNullOrWhiteSpace(AwsIamServerId))
+            || (AuthMethod.Equals("approle", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(RoleId)
+                && !string.IsNullOrWhiteSpace(SecretId)));
 }

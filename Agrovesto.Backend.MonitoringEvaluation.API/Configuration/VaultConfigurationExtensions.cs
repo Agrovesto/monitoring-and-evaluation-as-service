@@ -48,7 +48,9 @@ public static class VaultConfigurationExtensions
 
         if (!options.IsConfigured)
         {
-            var message = options.SecretId is "" ? "role/secret credentials" : "credentials";
+            var message = options.AuthMethod.Equals("aws", StringComparison.OrdinalIgnoreCase)
+                ? "AWS IAM role, region, server ID, address or secret path"
+                : options.SecretId is "" ? "role/secret credentials" : "credentials";
             throw new VaultConfigurationException(
                 $"Vault is enabled but not configured ({message} missing). " +
                 "Set VAULT_ADDR / VAULT_ROLE_ID / VAULT_SECRET_ID (or Vault:Uri, Vault:SecretPath) " +
@@ -100,6 +102,27 @@ public static class VaultConfigurationExtensions
         options.Token = FirstNonEmpty(
             options.Token,
             Environment.GetEnvironmentVariable("VAULT_TOKEN"));
+
+        options.AuthMethod = FirstNonEmpty(
+            options.AuthMethod,
+            Environment.GetEnvironmentVariable("VAULT_AUTH_METHOD"),
+            Environment.GetEnvironmentVariable("NOMAOS_Vault__AuthMethod"));
+
+        options.AwsRole = FirstNonEmpty(
+            options.AwsRole,
+            Environment.GetEnvironmentVariable("VAULT_AWS_ROLE"),
+            Environment.GetEnvironmentVariable("NOMAOS_Vault__AwsRole"));
+
+        options.AwsRegion = FirstNonEmpty(
+            options.AwsRegion,
+            Environment.GetEnvironmentVariable("VAULT_AWS_REGION"),
+            Environment.GetEnvironmentVariable("NOMAOS_Vault__AwsRegion"),
+            Environment.GetEnvironmentVariable("AWS_REGION"));
+
+        options.AwsIamServerId = FirstNonEmpty(
+            options.AwsIamServerId,
+            Environment.GetEnvironmentVariable("VAULT_AWS_IAM_SERVER_ID"),
+            Environment.GetEnvironmentVariable("NOMAOS_Vault__AwsIamServerId"));
     }
 
 
@@ -121,6 +144,10 @@ public static class VaultConfigurationExtensions
             options.Uri = resolvedOptions.Uri;
             options.RoleId = resolvedOptions.RoleId;
             options.SecretId = resolvedOptions.SecretId;
+            options.AuthMethod = resolvedOptions.AuthMethod;
+            options.AwsRole = resolvedOptions.AwsRole;
+            options.AwsRegion = resolvedOptions.AwsRegion;
+            options.AwsIamServerId = resolvedOptions.AwsIamServerId;
             options.Token = resolvedOptions.Token;
             options.TokenFile = resolvedOptions.TokenFile;
             options.MountPoint = resolvedOptions.MountPoint;
@@ -307,6 +334,12 @@ internal static class VaultClientFactory
             var token = File.ReadAllText(options.TokenFile).Trim();
             return new VaultClient(new VaultClientSettings(options.Uri,
                 new TokenAuthMethodInfo(token)) { Namespace = options.Namespace });
+        }
+
+        if (options.AuthMethod.Equals("aws", StringComparison.OrdinalIgnoreCase))
+        {
+            var awsAuth = VaultAwsIamAuth.Create(options.Uri, options.AwsRole, options.AwsRegion, options.AwsIamServerId);
+            return new VaultClient(new VaultClientSettings(options.Uri, awsAuth) { Namespace = options.Namespace });
         }
 
         var roleId = VaultAppRoleCredentialDecoder.DecodeBase64(options.RoleId, "VAULT_ROLE_ID");

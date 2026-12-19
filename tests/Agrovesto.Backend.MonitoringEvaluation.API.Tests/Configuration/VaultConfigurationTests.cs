@@ -40,6 +40,7 @@ public sealed class VaultConfigurationTests
             Uri = "http://agrovesto-vault:8200",
             RoleId = "cm9sZS1pZA==",
             SecretId = "c2VjcmV0LWlk",
+            AuthMethod = "approle",
             MountPoint = "kv",
             SecretPath = "moneval/staging/appsettings",
             KvVersion = 2,
@@ -62,6 +63,43 @@ public sealed class VaultConfigurationTests
         Assert.Equal(resolved.RequiredKeys, registered.RequiredKeys);
         Assert.Equal(resolved.HealthCacheSeconds, registered.HealthCacheSeconds);
         Assert.True(registered.FailOnError);
+    }
+
+
+    [Fact]
+    public void AwsIamOptions_AreConfiguredWithoutAppRoleSecretIds()
+    {
+        var options = new VaultOptions
+        {
+            Enabled = true,
+            Uri = "https://vault.example.internal",
+            SecretPath = "moneval/prod/appsettings",
+            AuthMethod = "aws",
+            AwsRole = "moneval",
+            AwsRegion = "eu-west-1",
+            AwsIamServerId = "agrovesto-prod-vault",
+            FailOnError = true
+        };
+
+        Assert.True(options.IsConfigured);
+        Assert.Equal(string.Empty, options.RoleId);
+        Assert.Equal(string.Empty, options.SecretId);
+    }
+
+    [Fact]
+    public void AwsIamOptions_RequireServerId()
+    {
+        var options = new VaultOptions
+        {
+            Enabled = true,
+            Uri = "https://vault.example.internal",
+            SecretPath = "moneval/prod/appsettings",
+            AuthMethod = "aws",
+            AwsRole = "moneval",
+            AwsRegion = "eu-west-1"
+        };
+
+        Assert.False(options.IsConfigured);
     }
 
     [Fact]
