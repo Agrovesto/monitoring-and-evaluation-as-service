@@ -258,6 +258,39 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
+      - name: Explain SonarQube quality gate conditions
+        if: always() && steps.tests.outcome == 'success'
+        env:
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          set -euo pipefail
+          report=.sonarqube/out/.sonar/report-task.txt
+          if [[ ! -s "$report" ]]; then
+            echo 'Sonar analysis metadata is unavailable.'
+            exit 0
+          fi
+          task_url=$(sed -n 's/^ceTaskUrl=//p' "$report")
+          server_url="${SONAR_HOST_URL:-$(sed -n 's/^serverUrl=//p' "$report")}"
+          if [[ -z "$task_url" || -z "$server_url" || -z "$SONAR_TOKEN" ]]; then
+            echo 'Sonar task metadata or API credentials are incomplete.'
+            exit 0
+          fi
+          task_json=$(curl --fail --silent --show-error --user "$SONAR_TOKEN:" "$task_url")
+          analysis_id=$(jq -r '.task.analysisId // empty' <<< "$task_json")
+          if [[ -z "$analysis_id" ]]; then
+            echo 'Sonar analysis has no completed analysis ID yet.'
+            exit 0
+          fi
+          gate_json=$(curl --fail --silent --show-error --user "$SONAR_TOKEN:" "${server_url%/}/api/qualitygates/project_status?analysisId=$analysis_id")
+          {
+            echo '## SonarQube quality gate conditions'
+            echo ''
+            echo '| Metric | Status | Actual | Required threshold |'
+            echo '|---|---|---:|---:|'
+            jq -r '.projectStatus.conditions[] | "| " + .metricKey + " | " + .status + " | " + (.actualValue // "n/a" | tostring) + " | " + (.errorThreshold // "n/a" | tostring) + " |"' <<< "$gate_json"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Publish test results
         if: always() && steps.tests.outcome != 'skipped'
         uses: dorny/test-reporter@v1
