@@ -162,10 +162,10 @@ public sealed class MandERecordManagerTests
         var harness = new MandEManagerHarness(businessExists: false);
         harness.Repository.SeedDataset(MandEManagerHarness.Dataset());
 
-        var exception = await Assert.ThrowsAsync<Exception>(() =>
+        var exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             harness.Manager.CreateDataSetRecordAsync(1, Record(), MandEManagerHarness.Query()));
 
-        Assert.Contains("Business does not exist", exception.Message);
+        Assert.Contains("business is unavailable", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
