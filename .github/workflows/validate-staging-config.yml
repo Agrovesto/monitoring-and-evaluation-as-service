@@ -2,7 +2,7 @@ name: Validate Staging Release Configuration
 
 on:
   pull_request:
-    branches: [devops]
+    branches: [dev, staging]
     paths:
       - ".github/workflows/staging.yml"
       - ".github/scripts/staging-*"
@@ -10,6 +10,7 @@ on:
       - "Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultOptions.cs"
       - "Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs"
       - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Staging.json"
+      - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Development.json"
       - "tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Configuration/VaultConfigurationTests.cs"
       - ".github/workflows/validate-staging-config.yml"
       - ".github/ecs/task-definition.template.json"
@@ -92,6 +93,10 @@ jobs:
           assert settings["MountPoint"] == "kv"
           assert settings["SecretPath"] == "moneval/staging/appsettings"
           assert settings["FailOnError"] is True
+
+          with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Development.json", encoding="utf-8") as stream:
+              development_vault = json.load(stream)["Vault"]
+          assert development_vault["SecretPath"] == "moneval/dev/appsettings"
 
           with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json", encoding="utf-8") as stream:
               base_settings = json.load(stream)
