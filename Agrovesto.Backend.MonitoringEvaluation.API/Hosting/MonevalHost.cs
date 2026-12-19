@@ -37,6 +37,9 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Hosting;
 public static class MonevalHost
 {
     public const string ServiceName = "moneval";
+    // Preserve the existing business-event source identifier; service.name is an
+    // observability resource identity and should not silently change outbox contracts.
+    private const string OutboxSourceName = "monitoring-evaluation";
     public const string ServiceTitle = "Nomaos monitoring-evaluation API";
 
     /// <summary>
@@ -191,7 +194,7 @@ public static class MonevalHost
         // The shared registration adds background workers that belong to the monolith.
         // This service only runs its own outbox dispatcher.
         builder.Services.RemoveAll<IHostedService>();
-        builder.Services.Configure<OutboxOptions>(options => options.Source = ServiceName);
+        builder.Services.Configure<OutboxOptions>(options => options.Source = OutboxSourceName);
 
         var awsOptions = builder.Configuration.GetAWSOptions();
         var regionName = builder.Configuration["AWS:Region"]
