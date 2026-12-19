@@ -10,11 +10,11 @@ using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Amazon;
 using Amazon.SimpleNotificationService;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -48,7 +48,9 @@ public static class MonevalHost
 
     /// <summary>Commit the running image was built from, or "unknown" locally.</summary>
     public static string GitSha { get; } =
-        Environment.GetEnvironmentVariable("GIT_SHA") ?? "unknown";
+        Environment.GetEnvironmentVariable("GIT_SHA")
+        ?? Environment.GetEnvironmentVariable("COMMIT_SHA")
+        ?? "unknown";
 
     private static string ResolveVersion()
     {
@@ -86,14 +88,7 @@ public static class MonevalHost
         var vaultStarted = System.Diagnostics.Stopwatch.StartNew();
         var vaultOptions = await builder.Configuration.BindAndLoadVaultAsync(builder.Environment);
         StartupTracker.MarkPhase("configuration+vault", vaultStarted.Elapsed);
-        builder.Services.Configure<VaultOptions>(options =>
-        {
-            options.Enabled = vaultOptions.Enabled;
-            options.Uri = vaultOptions.Uri;
-            options.SecretPath = vaultOptions.SecretPath;
-            options.MountPoint = vaultOptions.MountPoint;
-            options.FailOnError = vaultOptions.FailOnError;
-        });
+        builder.Services.ConfigureResolvedVaultOptions(vaultOptions);
 
         // ---- Logging: Serilog as the single sink pipeline ---------------------------------
         // Fully qualified: the AWS SNS package also exposes a LoggingOptions type.
@@ -106,10 +101,12 @@ public static class MonevalHost
             ServiceVersion);
 
         // ---- Data access ---------------------------------------------------------------
-        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException(
-                "ConnectionStrings:DefaultConnection must be supplied by Vault (secret key 'DefaultConnection') " +
-                "or the NOMAOS_ConnectionStrings__DefaultConnection environment variable.");
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection must be supplied by Vault or runtime configuration.");
+        }
 
         builder.Services.AddDbContext<DataContext>(options =>
             options.UseSqlServer(connectionString, sqlOptions =>
@@ -123,8 +120,19 @@ public static class MonevalHost
             .AddDefaultTokenProviders();
 
         // ---- Authentication ------------------------------------------------------------
-        var jwtKey = builder.Configuration["Jwt:Key"]
-            ?? throw new InvalidOperationException("Jwt:Key must be configured (Vault secret key 'Jwt:Key').");
+        var jwtKey = builder.Configuration["Jwt:Key"];
+        var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+        var jwtAudience = builder.Configuration["Jwt:Audience"];
+
+        if (string.IsNullOrWhiteSpace(jwtKey))
+        {
+            throw new InvalidOperationException("Jwt:Key must be configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
+        {
+            throw new InvalidOperationException("Jwt:Issuer and Jwt:Audience must be configured.");
+        }
 
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -136,8 +144,8 @@ public static class MonevalHost
                     ValidateAudience = true,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
-                    ValidAudience = builder.Configuration["Jwt:Audience"],
-                    ValidIssuer = builder.Configuration["Jwt:Issuer"],
+                    ValidAudience = jwtAudience,
+                    ValidIssuer = jwtIssuer,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
                     RoleClaimType = "Roles"
                 };
@@ -145,6 +153,14 @@ public static class MonevalHost
                 {
                     OnTokenValidated = async context =>
                     {
+                        var tokenSubject = context.Principal?.FindFirstValue("sub")
+                            ?? context.Principal?.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier);
+                        if (string.IsNullOrWhiteSpace(tokenSubject))
+                        {
+                            context.Fail("Token missing subject claim.");
+                            return;
+                        }
+
                         var tokenId = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
                         if (string.IsNullOrEmpty(tokenId))
                         {
@@ -165,26 +181,30 @@ public static class MonevalHost
         // ---- Shared platform services --------------------------------------------------
         builder.Services.AddAppServices(builder.Configuration);
 
+        if (!builder.Environment.IsDevelopment()
+            && string.IsNullOrWhiteSpace(builder.Configuration["Outbox:TopicArn"]))
+        {
+            throw new InvalidOperationException(
+                "Outbox:TopicArn must be configured through Vault or runtime configuration outside Development.");
+        }
+
         // The shared registration adds background workers that belong to the monolith.
         // This service only runs its own outbox dispatcher.
         builder.Services.RemoveAll<IHostedService>();
         builder.Services.Configure<OutboxOptions>(options => options.Source = ServiceName);
 
         var awsOptions = builder.Configuration.GetAWSOptions();
-        var regionName = builder.Configuration["AWS:Region"];
+        var regionName = builder.Configuration["AWS:Region"]
+            ?? builder.Configuration["AWS_REGION"]
+            ?? Environment.GetEnvironmentVariable("AWS_REGION");
         if (!string.IsNullOrWhiteSpace(regionName))
         {
             awsOptions.Region = RegionEndpoint.GetBySystemName(regionName);
         }
 
-        // Credentials must come from the runtime environment (instance role / IRSA), never
-        // config. AWSOptions exposes no AccessKey/SecretKey, so the presence of a
-        // configured Credentials object is the only signal we can honour.
-        if (awsOptions.Credentials is null)
-        {
-            awsOptions.Credentials = new Amazon.Runtime.InstanceProfileAWSCredentials();
-        }
-
+        // Leave credentials to the AWS SDK default credential chain. This supports
+        // ECS task roles, EC2 instance profiles, IRSA and local development profiles
+        // without forcing EC2 IMDS in Fargate.
         builder.Services.AddDefaultAWSOptions(awsOptions);
         builder.Services.AddAWSService<IAmazonSimpleNotificationService>();
         builder.Services.AddHostedService<SnsOutboxDispatcher>();
@@ -211,7 +231,7 @@ public static class MonevalHost
                 Version = ServiceVersion,
                 Description =
                     "Monitoring & Evaluation datasets, records, formulas and charts. " +
-                    "Probes: /api/v2/m-and-e/health/live, /ready, /startup, /uptime, /status, /metrics."
+                    "Probes: /api/v2/m-and-e/health/live, /ready, /startup, /uptime, /status. Metrics export through OTLP."
             });
 
             var xmlFile = $"{typeof(MonevalHost).Assembly.GetName().Name}.xml";
@@ -250,7 +270,13 @@ public static class MonevalHost
         {
             if (corsOrigins.Length == 0)
             {
-                policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+                // Local development may opt into an open policy. Staging and production
+                // fail closed when no explicit CORS origins have been configured.
+                if (builder.Environment.IsDevelopment())
+                {
+                    policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader();
+                }
+
                 return;
             }
 
@@ -331,7 +357,8 @@ public static class MonevalHost
             HealthCheckEndpoint.MapFilter(registration =>
                     registration.Tags.Contains(ProbeOptions.DatabaseTag)
                     || registration.Tags.Contains(ProbeOptions.SecretsTag)
-                    || registration.Tags.Contains(ProbeOptions.HostTag),
+                    || registration.Tags.Contains(ProbeOptions.HostTag)
+                    || registration.Tags.Contains(ProbeOptions.StartupTag),
                 ServiceName, ServiceVersion));
         app.MapHealthChecks("/health/startup",
             HealthCheckEndpoint.MapFilter(registration => registration.Tags.Contains(ProbeOptions.StartupTag),
@@ -370,7 +397,7 @@ public static class MonevalHost
         if (healthOptions.Outbox.Enabled)
         {
             healthChecks.AddCheck<OutboxQueueHealthCheck>("outbox-queue",
-                failureStatus: HealthStatus.Degraded,
+                failureStatus: HealthStatus.Unhealthy,
                 tags: [ProbeOptions.DatabaseTag],
                 timeout: TimeSpan.FromSeconds(healthOptions.Outbox.TimeoutSeconds));
         }

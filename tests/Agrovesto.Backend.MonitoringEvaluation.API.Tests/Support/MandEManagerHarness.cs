@@ -19,6 +19,7 @@ internal sealed class MandEManagerHarness
     public FakeMandECatalogRepository Catalog { get; } = new();
     public FakeActivityEntryRepository Entries { get; } = new();
     public Mock<IBusinessRepository> BusinessRepository { get; } = new();
+    public DataContext Context { get; }
     public IMandEFormulaEngine FormulaEngine { get; } = new MandEFormulaEngine();
     public MandEActivityManager Manager { get; }
 
@@ -32,9 +33,60 @@ internal sealed class MandEManagerHarness
 
         // DataContext is only used by SubmitEntryAsync in this manager; an empty in-memory
         // context is enough for the tests that reach it.
-        var context = new DataContext(new DbContextOptionsBuilder<DataContext>()
+        Context = new DataContext(new DbContextOptionsBuilder<DataContext>()
             .UseInMemoryDatabase($"moneval-tests-{Guid.NewGuid():N}")
             .Options);
+
+        if (businessExists)
+        {
+        Context.Businesses.Add(new Business
+        {
+            BusinessId = 1,
+            BusinessCode = "BIZ-001",
+            BusinessCodeSignage = "TEST",
+            BusinessCodeSignageSalt = "TEST-SALT",
+            UserId = "user-42",
+            BusinessName = "Test Cooperative",
+            ContactEmail = "test@example.com",
+            BusinessEmail = "test@example.com",
+            PhoneNumber = "08000000000",
+            Address = "Test Address",
+            BusinessStatus = "Active",
+            Category = "Test",
+            KycCategory = "Test",
+            BusinessLogo = string.Empty,
+            IsActive = true,
+            IsSuspended = false
+        });
+
+        Context.Organizations.AddRange(
+            new Organization
+            {
+                UserId = "user-42",
+                BusinessCode = "BIZ-001",
+                OrganizationCode = "ORG-1",
+                CompanyName = "Test Organization 1",
+                IsActive = true
+            },
+            new Organization
+            {
+                UserId = "user-42",
+                BusinessCode = "BIZ-001",
+                OrganizationCode = "ORG-7",
+                CompanyName = "Test Organization 7",
+                IsActive = true
+            },
+            new Organization
+            {
+                UserId = "user-42",
+                BusinessCode = "BIZ-001",
+                OrganizationCode = "ORG-9",
+                CompanyName = "Test Organization 9",
+                IsActive = true
+            });
+        }
+
+        Context.SaveChanges();
 
         Manager = new MandEActivityManager(
             NullLogger<MandEActivityManager>.Instance,
@@ -42,7 +94,7 @@ internal sealed class MandEManagerHarness
             BusinessRepository.Object,
             Catalog,
             Entries,
-            context,
+            Context,
             Repository,
             FormulaEngine);
     }

@@ -1,4 +1,6 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
+using Agrovesto.Backend.MonitoringEvaluation.API.Controllers.V2.Public;
+using Microsoft.AspNetCore.Authorization;
 using Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +33,24 @@ public sealed class HealthCheckTests
             NullLogger<DatabaseConnectivityHealthCheck>.Instance);
     }
 
+    [Fact]
+    public void MonevalBusinessController_RequiresAuthenticatedUser()
+    {
+        var attributes = typeof(Agrovesto.Backend.API.Controllers.V2.Public.MandEController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true);
+
+        Assert.NotEmpty(attributes);
+    }
+
+    [Fact]
+    public void MonevalHealthController_AllowsAnonymousProbes()
+    {
+        var attributes = typeof(MandEHealthController)
+            .GetCustomAttributes(typeof(AllowAnonymousAttribute), inherit: true);
+
+        Assert.NotEmpty(attributes);
+    }
+
     // ---- Database --------------------------------------------------------------------
 
     [Fact]
@@ -39,7 +59,8 @@ public sealed class HealthCheckTests
         var result = await DbCheck().CheckHealthAsync(Context("database"));
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Contains("unreachable", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("probe failed", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("No service for type", result.Description, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -91,18 +112,39 @@ public sealed class HealthCheckTests
     }
 
     [Fact]
+    public async Task Vault_HealthResponseDoesNotExposeLastExceptionMessage()
+    {
+        OptionsTracker.Reset();
+        var options = ConfiguredVault();
+        OptionsTracker.Update(options, success: false, TimeSpan.FromMilliseconds(5), 0,
+            new InvalidOperationException("sensitive-vault-host-or-response-detail"));
+
+        var check = new VaultSecretAvailabilityHealthCheck(OptionsOf(options), TestConfiguration.Empty());
+        var result = await check.CheckHealthAsync(Context("vault"));
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Contains("inspect application logs", Assert.IsType<string>(result.Data["last_error"]));
+        Assert.DoesNotContain("sensitive-vault-host-or-response-detail", result.Description);
+        Assert.DoesNotContain("sensitive-vault-host-or-response-detail", result.Data["last_error"] as string);
+    }
+
+    [Fact]
     public async Task Vault_ReportsHealthyAfterSuccessfulLoad()
     {
         var options = ConfiguredVault();
         OptionsTracker.Update(options, success: true, TimeSpan.FromMilliseconds(12), 7, null);
 
         var check = new VaultSecretAvailabilityHealthCheck(OptionsOf(options),
-            TestConfiguration.With(("Jwt:Key", "x")));
+            TestConfiguration.With(
+                ("Jwt:Key", "x"),
+                ("Jwt:Issuer", "issuer"),
+                ("Jwt:Audience", "audience"),
+                ("ConnectionStrings:DefaultConnection", "connection")));
 
         var result = await check.CheckHealthAsync(Context("vault"));
 
         Assert.Equal(HealthStatus.Healthy, result.Status);
-        Assert.Contains("moneval/staging/appsetting", result.Description);
+        Assert.Contains("moneval/staging/appsettings", result.Description);
         Assert.Equal(7, result.Data["secret_count"]);
     }
 
@@ -110,7 +152,7 @@ public sealed class HealthCheckTests
     public async Task Vault_ReportsUnhealthyWhenRequiredKeyStillMissing()
     {
         var options = ConfiguredVault();
-        options.RequiredKeys = "Jwt:Key;ConnectionStrings:DefaultConnection";
+        options.RequiredKeys = "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection";
         OptionsTracker.Update(options, success: true, TimeSpan.FromMilliseconds(5), 2, null);
 
         var check = new VaultSecretAvailabilityHealthCheck(OptionsOf(options), TestConfiguration.Empty());
@@ -118,7 +160,8 @@ public sealed class HealthCheckTests
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
         Assert.Contains("missing", result.Description, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(["Jwt:Key", "ConnectionStrings:DefaultConnection"],
+        Assert.Equal(
+            ["Jwt:Key", "Jwt:Issuer", "Jwt:Audience", "ConnectionStrings:DefaultConnection"],
             Assert.IsType<List<string>>(result.Data["missing_keys"]));
     }
 
@@ -127,21 +170,21 @@ public sealed class HealthCheckTests
         Enabled = true,
         Uri = "https://vault.example:8200",
         MountPoint = "kv",
-        SecretPath = "moneval/staging/appsetting",
+        SecretPath = "moneval/staging/appsettings",
         Token = "token",
-        RequiredKeys = "Jwt:Key"
+        RequiredKeys = "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection"
     };
 
     // ---- Startup ---------------------------------------------------------------------
 
     [Fact]
-    public async Task Startup_DegradedWhileBooting_HealthyWhenReady()
+    public async Task Startup_UnhealthyWhileBooting_HealthyWhenReady()
     {
         StartupTracker.Reset();
-        var check = new StartupReadinessHealthCheck(OptionsOf(new ProbeOptions()));
+        var check = new StartupReadinessHealthCheck();
 
         var whileBooting = await check.CheckHealthAsync(Context("startup"));
-        Assert.Equal(HealthStatus.Degraded, whileBooting.Status);
+        Assert.Equal(HealthStatus.Unhealthy, whileBooting.Status);
 
         StartupTracker.MarkReady();
         var ready = await check.CheckHealthAsync(Context("startup"));
@@ -156,11 +199,13 @@ public sealed class HealthCheckTests
         StartupTracker.Reset();
         StartupTracker.MarkFailed("vault unavailable", new InvalidOperationException("sealed"));
 
-        var check = new StartupReadinessHealthCheck(OptionsOf(new ProbeOptions()));
+        var check = new StartupReadinessHealthCheck();
         var result = await check.CheckHealthAsync(Context("startup"));
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Contains("sealed", result.Description);
+        Assert.Contains("inspect application logs", result.Description);
+        Assert.DoesNotContain("sealed", result.Description);
+        Assert.DoesNotContain("sealed", StartupTracker.LastError);
     }
 
     // ---- Disk ------------------------------------------------------------------------

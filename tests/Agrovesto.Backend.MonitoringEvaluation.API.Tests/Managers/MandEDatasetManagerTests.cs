@@ -7,6 +7,100 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Managers;
 public sealed class MandEDatasetManagerTests
 {
     [Fact]
+    public async Task CreateDatasetAsync_RejectsUserWhoIsNotLinkedToBusiness()
+    {
+        var harness = new MandEManagerHarness();
+        var query = MandEManagerHarness.Query();
+        query.UserId = "different-user";
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            harness.Manager.CreateDatasetAsync(new CreateMandEDatasetDto { Name = "Not mine" }, query));
+
+        Assert.Empty(harness.Repository.Datasets);
+    }
+
+    [Fact]
+    public async Task CreateDatasetAsync_RejectsOrganizationOutsideBusiness()
+    {
+        var harness = new MandEManagerHarness();
+        var query = MandEManagerHarness.Query(organizationCode: "ORG-OTHER");
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            harness.Manager.CreateDatasetAsync(new CreateMandEDatasetDto { Name = "Wrong org" }, query));
+
+        Assert.Empty(harness.Repository.Datasets);
+    }
+
+    [Fact]
+    public async Task GetDatasetsAsync_AllowsActiveWorkerOnlyWithinAssignedOrganization()
+    {
+        var harness = new MandEManagerHarness();
+        harness.Context.BusinessWorkers.Add(new BusinessWorker
+        {
+            UserId = "worker-1",
+            BusinessId = 1,
+            OrganizationCode = "ORG-1",
+            IsActive = true
+        });
+        harness.Context.SaveChanges();
+
+        harness.Repository.SeedDataset(new MandEDataset
+        {
+            Id = 41,
+            Name = "Organization 1 dataset",
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
+
+        var query = MandEManagerHarness.Query(organizationCode: "ORG-1");
+        query.UserId = "worker-1";
+        var datasets = await harness.Manager.GetDatasetsAsync(query);
+
+        Assert.Single(datasets);
+    }
+
+    [Fact]
+    public async Task GetDatasetsAsync_RejectsWorkerFromDifferentOrganization()
+    {
+        var harness = new MandEManagerHarness();
+        harness.Context.BusinessWorkers.Add(new BusinessWorker
+        {
+            UserId = "worker-1",
+            BusinessId = 1,
+            OrganizationCode = "ORG-1",
+            IsActive = true
+        });
+        harness.Context.SaveChanges();
+
+        var query = MandEManagerHarness.Query(organizationCode: "ORG-9");
+        query.UserId = "worker-1";
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => harness.Manager.GetDatasetsAsync(query));
+    }
+
+    [Fact]
+    public async Task GetDatasetsAsync_RejectsWorkerWithoutOrganizationAssignment()
+    {
+        var harness = new MandEManagerHarness();
+        harness.Context.BusinessWorkers.Add(new BusinessWorker
+        {
+            UserId = "worker-1",
+            BusinessId = 1,
+            OrganizationCode = null,
+            IsOwner = false,
+            IsActive = true
+        });
+        harness.Context.SaveChanges();
+
+        var query = MandEManagerHarness.Query();
+        query.UserId = "worker-1";
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => harness.Manager.GetDatasetsAsync(query));
+    }
+
+    [Fact]
     public async Task CreateDatasetAsync_PersistsDatasetWithOwnerAndTenant()
     {
         var harness = new MandEManagerHarness();
@@ -53,11 +147,11 @@ public sealed class MandEDatasetManagerTests
     {
         var harness = new MandEManagerHarness(businessExists: false);
 
-        var exception = await Assert.ThrowsAsync<Exception>(() =>
+        var exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             harness.Manager.CreateDatasetAsync(new CreateMandEDatasetDto { Name = "X" },
                 MandEManagerHarness.Query()));
 
-        Assert.Contains("Business does not exist", exception.Message);
+        Assert.Contains("business is unavailable", exception.Message);
         Assert.Empty(harness.Repository.Datasets);
     }
 
@@ -127,7 +221,7 @@ public sealed class MandEDatasetManagerTests
     {
         var harness = new MandEManagerHarness(businessExists: false);
 
-        await Assert.ThrowsAsync<Agrovesto.Backend.Core.Exceptions.BaseException>(
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => harness.Manager.GetDatasetsAsync(MandEManagerHarness.Query()));
     }
 

@@ -81,7 +81,9 @@ public static class StartupTracker
         lock (Gate)
         {
             Current = State.Failed;
-            LastError = exception is null ? reason : $"{reason}: {exception.Message}";
+            // LastError is exposed by anonymous readiness endpoints. Keep it safe;
+            // the original exception is logged by the caller and must not be returned.
+            LastError = "Startup failed; inspect application logs.";
             Failures.Add(LastError);
         }
     }
