@@ -26,12 +26,8 @@ env:
   AWS_REGION: eu-west-1
   ECR_REPOSITORY: agrovesto-dev-moneval
   APP_NAME: moneval-api
-  # global.json sets "rollForward": "disable", so this is the ONLY SDK any
-  # dotnet command will accept -- it is not a minimum. A floating 8.0.x here
-  # resolved to the newest 8.0 patch on the runner (8.0.428) while global.json
-  # demanded 8.0.423, so every job died on its first dotnet invocation with
-  # "A compatible .NET SDK was not found". Keep this equal to global.json.
-  DOTNET_SDK_VERSION: 8.0.423
+  # Keep the installed SDK aligned with global.json (10.0.405).
+  DOTNET_SDK_VERSION: 10.0.405
   SOLUTION_PATH: Nomaos.MonitoringEvaluation.sln
   TEST_PROJECT: tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests/Agrovesto.Backend.MonitoringEvaluation.API.Tests.csproj
   DOTNET_NOLOGO: true
@@ -61,7 +57,6 @@ jobs:
         uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341 # v3.99.0
         with:
           extra_args: --only-verified
-        continue-on-error: true
 
       - name: Trivy repo scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -73,7 +68,6 @@ jobs:
           format: table
           exit-code: "1"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
   # =========================================================================
   # PR: IaC scan (Checkov)
@@ -177,7 +171,6 @@ jobs:
               /^[ \t]*>[ \t]/ {
                 skip = ($0 ~ /^[ \t]*>[ \t]+SixLabors\.ImageSharp[ \t]/) ? 1 : 0
               }
-              /^[ \t]*$/ { skip = 0 }
               { if (!skip) print }
             ')"
 
@@ -292,7 +285,6 @@ jobs:
         env:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        continue-on-error: true
 
       - name: Publish test results
         if: always() && steps.tests.outcome != 'skipped'
@@ -361,7 +353,6 @@ jobs:
             --ignorefile .trivyignore.yaml \
             --exit-code 1 \
             "${APP_NAME}:pr-scan"
-        continue-on-error: true
 
       - name: Trivy image scan (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -374,7 +365,7 @@ jobs:
           vuln-type: "os,library"
           severity: "HIGH,CRITICAL"
           trivyignores: .trivyignore.yaml
-        continue-on-error: true
+
         # Blocking gate: fail the PR when fixable HIGH/CRITICAL image CVEs remain.
 
       - name: Trivy image scan (JSON report)
@@ -388,7 +379,6 @@ jobs:
           output: trivy-image-report.json
           exit-code: "0"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
       - name: Upload Trivy report
         if: always()
@@ -512,7 +502,6 @@ jobs:
           format: table
           exit-code: "0"
           severity: "HIGH,CRITICAL"
-        continue-on-error: true
 
       - name: Summary
         run: |
