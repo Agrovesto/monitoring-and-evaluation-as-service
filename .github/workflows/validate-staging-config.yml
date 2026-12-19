@@ -2,7 +2,7 @@ name: Validate Staging Release Configuration
 
 on:
   pull_request:
-    branches: [devops]
+    branches: [dev, staging]
     paths:
       - ".github/workflows/staging.yml"
       - ".github/scripts/staging-*"
