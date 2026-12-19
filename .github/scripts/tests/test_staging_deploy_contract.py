@@ -14,7 +14,10 @@ class StagingDeploymentContractTests(unittest.TestCase):
     def test_candidate_readiness_is_probed_inside_the_container(self) -> None:
         self.assertIn('docker exec "$container" curl', self.script)
         self.assertIn('"http://127.0.0.1:${port}${path}"', self.script)
-        self.assertIn('wait_for_container_http "$TARGET_CONTAINER"', self.script)
+        self.assertRegex(
+            self.script,
+            r'if ! wait_for_container_http\s+\\\s*"$TARGET_CONTAINER"',
+        )
         self.assertNotIn('wait_for_http "$READY_URL"', self.script)
         self.assertNotIn("READY_URL=", self.script)
 
