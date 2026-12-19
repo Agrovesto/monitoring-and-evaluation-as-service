@@ -184,9 +184,25 @@ namespace Agrovesto.Backend.Infrastructure.DB
                 .Property(x => x.Score)
                 .HasPrecision(18, 2);
 
-            modelBuilder.Entity<DisbursementLineItem>()
-                .Property(x => x.DisbursedQuantity)
-                .HasPrecision(18, 2);
+            modelBuilder.Entity<AdditionalInputPackageCost>(entity =>
+            {
+                entity.Property(x => x.Amount).HasPrecision(18, 2);
+                entity.Property(x => x.Quantity).HasPrecision(18, 2);
+            });
+
+            modelBuilder.Entity<Bundle>(entity =>
+            {
+                entity.Property(x => x.BundlePrice).HasPrecision(18, 2);
+                entity.Property(x => x.CommissionPrice).HasPrecision(18, 2);
+                entity.Property(x => x.BundleEquityPlusCommission).HasPrecision(18, 2);
+                entity.Property(x => x.BundleEquityPrice).HasPrecision(18, 2);
+            });
+
+            modelBuilder.Entity<DisbursementLineItem>(entity =>
+            {
+                entity.Property(x => x.DisbursedQuantity).HasPrecision(18, 2);
+                entity.Property(x => x.PendingQuantity).HasPrecision(18, 2);
+            });
 
 
             modelBuilder.Entity<BusinessWalletProvider>()

@@ -1,5 +1,6 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
 
@@ -9,6 +10,37 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Configuration;
 /// </summary>
 public sealed class VaultConfigurationTests
 {
+    [Fact]
+    public void AddResolvedVaultOptions_PreservesTheCompleteStartupSnapshot()
+    {
+        var expected = new VaultOptions
+        {
+            Enabled = true,
+            Uri = "http://agrovesto-vault:8200",
+            RoleId = "base64-role-id",
+            SecretId = "base64-secret-id",
+            SecretPath = "moneval/staging/appsettings",
+            MountPoint = "kv",
+            FailOnError = true,
+            RequiredKeys = "Jwt:Key",
+            HealthCacheSeconds = 45
+        };
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+
+        services.AddResolvedVaultOptions(expected);
+
+        using var provider = services.BuildServiceProvider();
+        var actual = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<VaultOptions>>().Value;
+
+        Assert.Same(expected, actual);
+        Assert.True(actual.IsConfigured);
+        Assert.Equal(expected.RoleId, actual.RoleId);
+        Assert.Equal(expected.SecretId, actual.SecretId);
+        Assert.Equal(expected.SecretPath, actual.SecretPath);
+        Assert.Equal(expected.RequiredKeys, actual.RequiredKeys);
+        Assert.Equal(expected.HealthCacheSeconds, actual.HealthCacheSeconds);
+    }
+
     [Fact]
     public void Flatten_NestsObjectsIntoColonSeparatedKeys()
     {

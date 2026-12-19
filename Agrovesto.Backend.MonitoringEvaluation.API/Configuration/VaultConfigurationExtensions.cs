@@ -1,5 +1,7 @@
 using Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using VaultSharp;
 using VaultSharp.V1.AuthMethods.AppRole;
 using VaultSharp.V1.AuthMethods.Token;
@@ -20,6 +22,21 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Configuration;
 /// </summary>
 public static class VaultConfigurationExtensions
 {
+    /// <summary>
+    /// Registers the exact Vault options snapshot used during startup secret loading.
+    /// Health checks must see the AppRole credentials too; rebuilding a partial options
+    /// object here can make a successfully loaded Vault instance look unconfigured.
+    /// </summary>
+    public static IServiceCollection AddResolvedVaultOptions(
+        this IServiceCollection services,
+        VaultOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+
+        services.AddSingleton<IOptions<VaultOptions>>(Options.Create(options));
+        return services;
+    }
     private const string DefaultUri = "https://dev-vault.agrovesto.com";
 
     /// <summary>
