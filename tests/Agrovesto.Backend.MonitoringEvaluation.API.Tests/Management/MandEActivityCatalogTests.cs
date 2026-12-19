@@ -135,6 +135,13 @@ public sealed class MandEActivityCatalogTests
     public async Task GetSubActivitiesAsync_ProjectsModels()
     {
         var harness = new MandEManagerHarness();
+        harness.Catalog.ActivityTypes.Add(new MandEActivityType
+        {
+            Id = 55,
+            Name = "Planting",
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
         harness.Catalog.SubActivities.Add(new MandESubActivity
         {
             Id = 1,
@@ -158,6 +165,14 @@ public sealed class MandEActivityCatalogTests
     public async Task GetFieldsAsync_DeserialisesOptionsJson()
     {
         var harness = new MandEManagerHarness();
+        harness.Catalog.SubActivities.Add(new MandESubActivity
+        {
+            Id = 1,
+            Name = "Tilling",
+            MandEActivityTypeId = 55,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
         harness.Catalog.FieldDefinitions.Add(new MandEFieldDefinition
         {
             Id = 1,
@@ -177,13 +192,21 @@ public sealed class MandEActivityCatalogTests
         Assert.Equal("soil_type", field.Key);
         Assert.Equal("select", field.FieldType);
         Assert.True(field.IsRequired);
-        Assert.Equal(["clay", "loam", "sand"], field.Options);
+        Assert.Equal(["clay", "loam", "sand"], field.Options!);
     }
 
     [Fact]
     public async Task GetFieldsAsync_ReturnsNullOptionsWhenJsonMissing()
     {
         var harness = new MandEManagerHarness();
+        harness.Catalog.SubActivities.Add(new MandESubActivity
+        {
+            Id = 1,
+            Name = "Tilling",
+            MandEActivityTypeId = 55,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
         harness.Catalog.FieldDefinitions.Add(new MandEFieldDefinition
         {
             Id = 1,
