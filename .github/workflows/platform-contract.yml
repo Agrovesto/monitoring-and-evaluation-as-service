@@ -43,7 +43,7 @@ jobs:
       # Runtime tests and coverage run once in the dedicated Tests + Coverage job in dev.yml.
       # Keep this workflow focused on architecture validation, full-solution build and NuGet auditing.
 
-       - name: Report vulnerable and outdated packages
+      - name: Report vulnerable and outdated packages
         if: steps.setup-dotnet.outcome == 'success'
         shell: bash
         run: |
