@@ -5,11 +5,10 @@ from __future__ import annotations
 
 import argparse
 import base64
-import binascii
 import json
 import sys
 from pathlib import Path
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
@@ -52,10 +51,9 @@ def decode_app_role_credential(values: dict[str, str], name: str) -> str:
         raise VaultPreflightError(f"{name} is missing from the runtime environment file.")
 
     try:
-        compact = "".join(encoded.split())
-        raw = base64.b64decode(compact, validate=True)
+        raw = base64.b64decode("".join(encoded.split()), validate=True)
         decoded = raw.decode("utf-8", errors="strict")
-    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+    except ValueError as exc:
         raise VaultPreflightError(
             f"{name} must be a valid Base64-encoded UTF-8 value."
         ) from exc
@@ -77,43 +75,49 @@ def _read_json(request: Request, opener=urlopen) -> tuple[int, dict]:
     return status, payload
 
 
-def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
-    """Authenticate to AppRole and verify read access to the configured KV v2 secret."""
+def _vault_request_context(values: dict[str, str]) -> tuple[str, str, dict[str, str], str, str]:
     vault_addr = values.get("VAULT_ADDR", "").strip().rstrip("/")
     parsed = urlsplit(vault_addr)
-
     if parsed.scheme not in ("https", "http") or not parsed.netloc:
         raise VaultPreflightError("VAULT_ADDR must be an absolute HTTP(S) Vault URL.")
 
     role_id = decode_app_role_credential(values, "VAULT_ROLE_ID")
     secret_id = decode_app_role_credential(values, "VAULT_SECRET_ID")
-
     namespace = values.get("Vault__Namespace", "").strip()
-    common_headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json"}
     if namespace:
-        common_headers["X-Vault-Namespace"] = namespace
+        headers["X-Vault-Namespace"] = namespace
 
-    login_request = Request(
+    return vault_addr, namespace, headers, role_id, secret_id
+
+
+def _login(vault_addr: str, headers: dict[str, str], role_id: str,
+           secret_id: str, opener) -> str:
+    request = Request(
         f"{vault_addr}/v1/auth/approle/login",
         data=json.dumps({"role_id": role_id, "secret_id": secret_id}).encode("utf-8"),
-        headers=common_headers,
+        headers=headers,
         method="POST",
     )
 
     try:
-        _, login_payload = _read_json(login_request, opener)
+        _, payload = _read_json(request, opener)
     except HTTPError as exc:
         raise VaultPreflightError(
             f"Vault rejected the AppRole login (HTTP {exc.code}). "
             "Check the Base64 credentials, AppRole and VAULT_ADDR."
         ) from exc
-    except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError) as exc:
         raise VaultPreflightError("Unable to complete the Vault AppRole login request.") from exc
 
-    token = login_payload.get("auth", {}).get("client_token")
+    token = payload.get("auth", {}).get("client_token")
     if not isinstance(token, str) or not token:
         raise VaultPreflightError("Vault AppRole login did not return a client token.")
+    return token
 
+
+def _read_kv_secret(values: dict[str, str], vault_addr: str, namespace: str,
+                    token: str, opener) -> tuple[dict, str, str]:
     mount = values.get("Vault__MountPoint", "kv").strip().strip("/")
     secret_path = values.get("Vault__SecretPath", "moneval/staging/appsettings").strip().strip("/")
     if not mount or not secret_path:
@@ -126,41 +130,51 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
         f"{vault_addr}/v1/{quote(mount, safe='')}/data/"
         f"{quote(secret_path, safe='/')}"
     )
-    secret_headers = {"X-Vault-Token": token}
+    headers = {"X-Vault-Token": token}
     if namespace:
-        secret_headers["X-Vault-Namespace"] = namespace
-
-    secret_request = Request(secret_url, headers=secret_headers, method="GET")
+        headers["X-Vault-Namespace"] = namespace
+    request = Request(secret_url, headers=headers, method="GET")
 
     try:
-        _, secret_payload = _read_json(secret_request, opener)
+        _, payload = _read_json(request, opener)
     except HTTPError as exc:
         raise VaultPreflightError(
             f"Vault authenticated the AppRole but denied or could not read "
             f"kv/{mount}/{secret_path} (HTTP {exc.code}). Check the AppRole policy and KV path."
         ) from exc
-    except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError) as exc:
         raise VaultPreflightError("Unable to verify the Moneval staging KV secret read.") from exc
 
-    secret_data = secret_payload.get("data", {}).get("data")
+    secret_data = payload.get("data", {}).get("data")
     if not isinstance(secret_data, dict):
         raise VaultPreflightError(
             f"Vault returned no KV v2 data at kv/{mount}/{secret_path}."
         )
+    return secret_data, mount, secret_path
 
-    # The host cannot start without this signing key. Accept either a nested
-    # {"Jwt": {"Key": "..."}} object or a flattened {"Jwt:Key": "..."} field.
+
+def _require_jwt_key(secret_data: dict, mount: str, secret_path: str) -> None:
+    """Verify the signing key exists in either nested or flattened KV format."""
+    jwt_section = secret_data.get("Jwt")
     jwt_key = secret_data.get("Jwt:Key")
-    if jwt_key is None:
-        jwt_section = secret_data.get("Jwt")
-        if isinstance(jwt_section, dict):
-            jwt_key = jwt_section.get("Key")
+    if jwt_key is None and isinstance(jwt_section, dict):
+        jwt_key = jwt_section.get("Key")
 
     if not isinstance(jwt_key, str) or not jwt_key.strip():
         raise VaultPreflightError(
             f"Vault KV secret at kv/{mount}/{secret_path} is missing "
             "the required non-empty configuration key Jwt:Key."
         )
+
+
+def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
+    """Authenticate to AppRole and verify read access to the configured KV v2 secret."""
+    vault_addr, namespace, headers, role_id, secret_id = _vault_request_context(values)
+    token = _login(vault_addr, headers, role_id, secret_id, opener)
+    secret_data, mount, secret_path = _read_kv_secret(
+        values, vault_addr, namespace, token, opener
+    )
+    _require_jwt_key(secret_data, mount, secret_path)
 
 
 def main() -> int:
