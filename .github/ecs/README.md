@@ -42,7 +42,7 @@ kv/moneval/prod/appsettings
 Development uses its development secret:
 
 ```text
-kv/moneval/dev/appsetting
+kv/moneval/dev/appsettings
 ```
 
 Staging uses:

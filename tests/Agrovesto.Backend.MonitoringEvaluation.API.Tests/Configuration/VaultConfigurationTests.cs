@@ -221,7 +221,7 @@ public sealed class VaultConfigurationTests
 
     [Theory]
     [InlineData("moneval/staging/appsettings", "moneval/staging/appsettings")]
-    [InlineData("/moneval/dev/appsetting", "moneval/dev/appsetting")]
+    [InlineData("/moneval/dev/appsettings", "moneval/dev/appsettings")]
     [InlineData("kv/moneval/prod/appsettings", "moneval/prod/appsettings")]
     public void SecretPath_NeverDoubleMountsTheMountPoint(string configured, string expected)
     {
@@ -282,7 +282,7 @@ public sealed class VaultConfigurationTests
         var options = new VaultOptions
         {
             Uri = "https://vault.example:8200",
-            SecretPath = "moneval/dev/appsetting",
+            SecretPath = "moneval/dev/appsettings",
             Token = withCredentials ? "token" : string.Empty,
             RoleId = string.Empty,
             SecretId = string.Empty

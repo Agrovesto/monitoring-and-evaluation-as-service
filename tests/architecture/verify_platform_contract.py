@@ -78,12 +78,15 @@ require(contract_workflow.is_file(), "Platform contract workflow is missing")
 if contract_workflow.is_file():
     workflow = contract_workflow.read_text(encoding="utf-8", errors="replace")
     require("10.0.405" in workflow, "Platform workflow must install SDK 10.0.405")
-    require("dotnet test" in workflow, "Platform workflow must run solution tests")
+    require("dotnet test" not in workflow, "Platform workflow must not duplicate the dedicated test/coverage suite")
     require("--vulnerable --include-transitive" in workflow, "Platform workflow must audit transitive NuGet vulnerabilities")
 
 dev_workflow = ROOT / ".github/workflows/dev.yml"
+require(dev_workflow.is_file(), "Dev workflow is missing")
 if dev_workflow.is_file():
     dev = dev_workflow.read_text(encoding="utf-8", errors="replace")
+    require("dotnet test" in dev, "Dev workflow must run the service test suite")
+    require("coverage" in dev.lower(), "Dev workflow must collect and gate code coverage")
     require("continue-on-error: true" not in dev, "Dev PR quality/security gates must not be fail-soft")
 
 if errors:
