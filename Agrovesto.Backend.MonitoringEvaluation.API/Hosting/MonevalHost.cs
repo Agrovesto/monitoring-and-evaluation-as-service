@@ -36,7 +36,7 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Hosting;
 /// </summary>
 public static class MonevalHost
 {
-    public const string ServiceName = "monitoring-evaluation";
+    public const string ServiceName = "moneval";
     public const string ServiceTitle = "Nomaos monitoring-evaluation API";
 
     /// <summary>
