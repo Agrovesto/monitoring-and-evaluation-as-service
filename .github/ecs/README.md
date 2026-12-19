@@ -36,13 +36,13 @@ The task definition template is `.github/ecs/task-definition.template.json`. It 
 The service authenticates with AppRole using `VAULT_ADDR`, `VAULT_ROLE_ID`, and `VAULT_SECRET_ID` injected into the task by ECS. The KV v2 mount is `kv`; production uses:
 
 ```text
-kv/moneval/prod/appsetting
+kv/moneval/prod/appsettings
 ```
 
 Development and staging use the staging secret:
 
 ```text
-kv/moneval/staging/appsetting
+kv/moneval/staging/appsettings
 ```
 
 `Vault:SecretPath` accepts the full mount-prefixed path. The host removes the mount prefix before calling VaultSharp. By default, `Development`/`dev` and `Staging` resolve to the `staging` path; `Production`/`prod` resolve to the `prod` path. Local `Development`/`dev` skips Vault unless `Vault:Enabled=true` is set. Store the normal application configuration keys there, including `ConnectionStrings:DefaultConnection`, `Redis:ConnectionString`, JWT settings, and `Outbox:TopicArn`. ECS injects the AppRole values and, if configured, OTLP authorization headers through Secrets Manager.
