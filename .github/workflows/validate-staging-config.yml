@@ -89,14 +89,14 @@ jobs:
           import json
           with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Staging.json", encoding="utf-8") as stream:
               settings = json.load(stream)["Vault"]
-          assert settings["Uri"] == "", "Staging Vault URI must come from VAULT_ADDR"
-          assert settings["MountPoint"] == "kv"
-          assert settings["SecretPath"] == "moneval/staging/appsettings"
-          assert settings["FailOnError"] is True
+          assert settings["Uri"] == "", f"Staging Vault URI must come from VAULT_ADDR; got {settings.get('Uri')!r}"
+          assert settings["MountPoint"] == "kv", f"Expected KV mount kv; got {settings.get('MountPoint')!r}"
+          assert settings["SecretPath"] == "moneval/staging/appsettings", f"Expected staging path moneval/staging/appsettings; got {settings.get('SecretPath')!r}"
+          assert settings["FailOnError"] is True, "Staging Vault must fail closed"
 
           with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Development.json", encoding="utf-8") as stream:
               development_vault = json.load(stream)["Vault"]
-          assert development_vault["SecretPath"] == "moneval/dev/appsettings"
+          assert development_vault["SecretPath"] == "moneval/dev/appsettings", f"Expected dev path moneval/dev/appsettings; got {development_vault.get('SecretPath')!r}"
 
           with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json", encoding="utf-8") as stream:
               base_settings = json.load(stream)
@@ -108,12 +108,12 @@ jobs:
               task = json.load(stream)
           container = next(item for item in task["containerDefinitions"] if item["name"] == "moneval")
           environment = {item["name"]: item["value"] for item in container["environment"]}
-          assert environment["Vault__SecretPath"] == "moneval/prod/appsettings"
+          assert environment.get("Vault__SecretPath") == "moneval/prod/appsettings", f"Expected task definition Vault__SecretPath=moneval/prod/appsettings; got {environment.get('Vault__SecretPath')!r}"
           with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Production.json", encoding="utf-8") as stream:
               production_vault = json.load(stream)["Vault"]
           assert production_vault["Uri"] == "", "Production Vault URI must come from the VAULT_ADDR task secret"
-          assert production_vault["SecretPath"] == "moneval/prod/appsettings"
-          assert "/health/live" in container["healthCheck"]["command"][1]
-          assert "READY_PATH=\"/health/ready\"" in open(".github/scripts/staging-deploy.sh", encoding="utf-8").read()
+          assert production_vault["SecretPath"] == "moneval/prod/appsettings", f"Expected production path moneval/prod/appsettings; got {production_vault.get('SecretPath')!r}"
+          assert "/health/live" in container["healthCheck"]["command"][1], f"Task health check must use /health/live; got {container['healthCheck']['command']!r}"
+          assert "READY_PATH=\"/health/ready\"" in open(".github/scripts/staging-deploy.sh", encoding="utf-8").read(), "Staging deploy script must use /health/ready"
           PY
           echo "Moneval deployment and Vault configuration assertions passed."
