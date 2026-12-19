@@ -1,4 +1,5 @@
 using Agrovesto.Backend.Core.Models.Common.MandEService;
+using Agrovesto.Backend.Infrastructure.Entities.Businesses;
 using Agrovesto.Backend.Infrastructure.Entities.Businesses.MandE;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Tests.Managers;
