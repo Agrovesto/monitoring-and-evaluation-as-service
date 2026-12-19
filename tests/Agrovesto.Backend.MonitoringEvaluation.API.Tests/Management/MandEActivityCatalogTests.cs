@@ -139,7 +139,8 @@ public sealed class MandEActivityCatalogTests
             OrganizationCode = "ORG-3"
         });
 
-        var result = (await harness.Manager.GetSubActivitiesAsync(55)).ToList();
+        var result = (await harness.Manager.GetSubActivitiesAsync(
+            55, MandEManagerHarness.Query(organizationCode: "ORG-3"))).ToList();
 
         var model = Assert.Single(result);
         Assert.Equal(1, model.Id);
@@ -160,10 +161,13 @@ public sealed class MandEActivityCatalogTests
             Key = "soil_type",
             Type = "select",
             OptionsJson = """["clay","loam","sand"]""",
-            IsRequired = true
+            IsRequired = true,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-3"
         });
 
-        var field = Assert.Single((await harness.Manager.GetFieldsAsync(1)).ToList());
+        var field = Assert.Single((await harness.Manager.GetFieldsAsync(
+            1, MandEManagerHarness.Query(organizationCode: "ORG-3"))).ToList());
 
         Assert.Equal("soil_type", field.Key);
         Assert.Equal("select", field.FieldType);
@@ -182,10 +186,13 @@ public sealed class MandEActivityCatalogTests
             Label = "Notes",
             Key = "notes",
             Type = "text",
-            OptionsJson = null
+            OptionsJson = null,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-3"
         });
 
-        var field = Assert.Single((await harness.Manager.GetFieldsAsync(1)).ToList());
+        var field = Assert.Single((await harness.Manager.GetFieldsAsync(
+            1, MandEManagerHarness.Query(organizationCode: "ORG-3"))).ToList());
 
         Assert.Null(field.Options);
     }
