@@ -219,6 +219,7 @@ jobs:
       # SonarScanner for .NET must wrap the MSBuild invocation so its analyzers
       # and build metadata are captured. Keep begin before build and end after tests.
       - name: SonarQube begin
+        if: github.event_name != 'pull_request'
         env:
           SONAR_PR_NUMBER: ${{ github.event.pull_request.number }}
           SONAR_PR_BRANCH: ${{ github.event.pull_request.head.ref }}
