@@ -251,7 +251,7 @@ public static class RequiredKeyValidator
         {
             throw new VaultConfigurationException(
                 "Required configuration keys are missing: " + string.Join(", ", missing) +
-                ". Check the Vault secret (kv/moneval/<env>/appsetting) or the NOMAOS_ environment variables.");
+                ". Check the Vault secret (kv/moneval/<env>/appsettings) or the NOMAOS_ environment variables.");
         }
     }
 }
