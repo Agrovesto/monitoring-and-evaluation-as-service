@@ -333,6 +333,7 @@ public static class MonevalHost
                     || registration.Tags.Contains(ProbeOptions.SecretsTag)
                     || registration.Tags.Contains(ProbeOptions.HostTag),
                 ServiceName, ServiceVersion));
+        app.MapGet("/health/uptime", () => HealthCheckEndpoint.BuildUptime(ServiceName, ServiceVersion));
         app.MapHealthChecks("/health/startup",
             HealthCheckEndpoint.MapFilter(registration => registration.Tags.Contains(ProbeOptions.StartupTag),
                 ServiceName, ServiceVersion));

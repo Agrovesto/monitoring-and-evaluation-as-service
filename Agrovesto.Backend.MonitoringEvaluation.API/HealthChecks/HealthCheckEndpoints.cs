@@ -27,6 +27,21 @@ public static class HealthCheckEndpoint
         await context.Response.WriteAsJsonAsync(payload, cancellationToken: context.RequestAborted);
     }
 
+    public static object BuildUptime(string serviceName, string serviceVersion)
+    {
+        var uptime = DateTimeOffset.UtcNow - StartupTracker.StartedAt;
+        return new
+        {
+            status = "Healthy",
+            ready = StartupTracker.ReadyAt is not null,
+            service = serviceName,
+            version = serviceVersion,
+            environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Unknown",
+            timestamp = DateTimeOffset.UtcNow.ToString("O"),
+            uptimeSeconds = Math.Round(uptime.TotalSeconds, 2)
+        };
+    }
+
     public static object Build(HealthReport report, string serviceName, string serviceVersion)
     {
         var uptime = DateTimeOffset.UtcNow - StartupTracker.StartedAt;
@@ -34,28 +49,27 @@ public static class HealthCheckEndpoint
         return new
         {
             status = report.Status.ToString(),
+            ready = report.Status != HealthStatus.Unhealthy,
             service = serviceName,
             version = serviceVersion,
             environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Unknown",
             timestamp = DateTimeOffset.UtcNow.ToString("O"),
-            duration_ms = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
-            uptime_seconds = Math.Round(uptime.TotalSeconds, 2),
+            totalDurationMs = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
+            uptimeSeconds = Math.Round(uptime.TotalSeconds, 2),
             startup = new
             {
                 state = StartupTracker.Current.ToString(),
                 started_at = StartupTracker.StartedAt.ToString("O"),
-                ready_at = StartupTracker.ReadyAt?.ToString("O"),
-                duration_ms = Math.Round(StartupTracker.StartupDuration.TotalMilliseconds, 1),
-                last_error = StartupTracker.LastError
+                readyAt = StartupTracker.ReadyAt?.ToString("O"),
+                durationMs = Math.Round(StartupTracker.StartupDuration.TotalMilliseconds, 1),
+                lastError = StartupTracker.LastError is null ? null : "Startup failed; inspect protected logs."
             },
             checks = report.Entries.Select(entry => new
             {
                 name = entry.Key,
                 status = entry.Value.Status.ToString(),
-                description = entry.Value.Description,
-                duration_ms = Math.Round(entry.Value.Duration.TotalMilliseconds, 1),
-                tags = entry.Value.Tags,
-                data = entry.Value.Data
+                description = entry.Value.Status == HealthStatus.Healthy ? "Check passed" : "Check requires attention",
+                durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 1)
             })
         };
     }
@@ -66,23 +80,23 @@ public static class HealthCheckEndpoint
         var payload = new Dictionary<string, object?>
         {
             ["status"] = report.Status.ToString(),
+            ["ready"] = report.Status != HealthStatus.Unhealthy,
             ["service"] = serviceName,
             ["version"] = serviceVersion,
             ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
-            ["duration_ms"] = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
-            ["uptime_seconds"] = Math.Round((DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds, 2)
+            ["totalDurationMs"] = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
+            ["uptimeSeconds"] = Math.Round((DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds, 2)
         };
 
         if (includeChecks)
         {
             // A named type, not an anonymous one: this is part of the probe's public
             // JSON contract, and consumers (and tests) need to name it.
-            payload["checks"] = report.Entries.ToDictionary(
-                entry => entry.Key,
-                entry => new HealthCheckSummaryEntry(
-                    entry.Value.Status.ToString(),
-                    entry.Value.Description,
-                    Math.Round(entry.Value.Duration.TotalMilliseconds, 1)));
+            payload["checks"] = report.Entries.Select(entry => new HealthCheckSummaryEntry(
+                entry.Key,
+                entry.Value.Status.ToString(),
+                entry.Value.Status == HealthStatus.Healthy ? "Check passed" : "Check requires attention",
+                Math.Round(entry.Value.Duration.TotalMilliseconds, 1))).ToArray();
         }
 
         return payload;
@@ -90,9 +104,10 @@ public static class HealthCheckEndpoint
 
     /// <summary>One entry in the <c>checks</c> map of a probe response.</summary>
     public sealed record HealthCheckSummaryEntry(
+        [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("description")] string? Description,
-        [property: JsonPropertyName("duration_ms")] double DurationMs);
+        [property: JsonPropertyName("durationMs")] double DurationMs);
 
     /// <summary>Determines the HTTP status code for a health status.</summary>
     public static int StatusCodeFor(HealthStatus status)
