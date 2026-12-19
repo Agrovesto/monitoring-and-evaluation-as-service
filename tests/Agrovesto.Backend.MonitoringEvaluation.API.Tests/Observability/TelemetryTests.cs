@@ -34,7 +34,7 @@ public sealed class TelemetryTests
             ("OpenTelemetry:Metrics:Enabled", "true"));
 
         var services = Services();
-        services.AddMonevalObservability(configuration, Development(), "monitoring-evaluation", "1.0.0");
+        services.AddMonevalObservability(configuration, Development(), "moneval", "1.0.0");
 
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<TelemetryOptions>>().Value;
@@ -51,7 +51,7 @@ public sealed class TelemetryTests
         var configuration = TestConfiguration.With(("OpenTelemetry:Enabled", "false"));
         var services = Services();
 
-        services.AddMonevalObservability(configuration, Development(), "monitoring-evaluation", "1.0.0");
+        services.AddMonevalObservability(configuration, Development(), "moneval", "1.0.0");
 
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<TelemetryOptions>>().Value;
