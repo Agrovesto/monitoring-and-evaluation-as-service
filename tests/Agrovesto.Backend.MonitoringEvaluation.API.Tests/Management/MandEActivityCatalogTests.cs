@@ -13,13 +13,13 @@ public sealed class MandEActivityCatalogTests
 
         var id = await harness.Manager.CreateActivityTypes(
             new CreateMandEActivityTypeModel { Name = "Planting", Description = "Land prep" },
-            MandEManagerHarness.Query(organizationCode: "ORG-2"));
+            MandEManagerHarness.Query(organizationCode: "ORG-1"));
 
         var type = Assert.Single(harness.Catalog.ActivityTypes);
         Assert.Equal(id, type.Id);
         Assert.Equal("Planting", type.Name);
         Assert.Equal("BIZ-001", type.BelongToBusinessCode);
-        Assert.Equal("ORG-2", type.OrganizationCode);
+        Assert.Equal("ORG-1", type.OrganizationCode);
     }
 
     [Fact]
@@ -81,11 +81,11 @@ public sealed class MandEActivityCatalogTests
     {
         var harness = new MandEManagerHarness(businessExists: false);
 
-        var exception = await Assert.ThrowsAsync<Exception>(() =>
+        var exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             harness.Manager.CreateActivityTypeSubActivities(
                 new CreateMandESubActivityModel { Name = "Tilling" }, MandEManagerHarness.Query()));
 
-        Assert.Contains("Business does not exist", exception.Message);
+        Assert.Contains("business is unavailable", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -119,7 +119,12 @@ public sealed class MandEActivityCatalogTests
     public async Task GetMandELogsAsync_ToleratesEmptyDataJson()
     {
         var harness = new MandEManagerHarness();
-        harness.Entries.Entries.Add(new MandEFarmActivity { Id = 1, DataJson = "" });
+        harness.Entries.Entries.Add(new MandEFarmActivity
+        {
+            Id = 1,
+            BelongToBusinessCode = "BIZ-001",
+            DataJson = ""
+        });
 
         var log = Assert.Single(await harness.Manager.GetMandELogsAsync(MandEManagerHarness.Query()));
 
@@ -130,28 +135,44 @@ public sealed class MandEActivityCatalogTests
     public async Task GetSubActivitiesAsync_ProjectsModels()
     {
         var harness = new MandEManagerHarness();
+        harness.Catalog.ActivityTypes.Add(new MandEActivityType
+        {
+            Id = 55,
+            Name = "Planting",
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
         harness.Catalog.SubActivities.Add(new MandESubActivity
         {
             Id = 1,
             Name = "Tilling",
             MandEActivityTypeId = 55,
             BelongToBusinessCode = "BIZ-001",
-            OrganizationCode = "ORG-3"
+            OrganizationCode = "ORG-1"
         });
 
-        var result = (await harness.Manager.GetSubActivitiesAsync(55)).ToList();
+        var result = (await harness.Manager.GetSubActivitiesAsync(
+            55, MandEManagerHarness.Query(organizationCode: "ORG-1"))).ToList();
 
         var model = Assert.Single(result);
         Assert.Equal(1, model.Id);
         Assert.Equal(55, model.ActivityTypeId);
         Assert.Equal("Tilling", model.Name);
-        Assert.Equal("ORG-3", model.OrganizationCode);
+        Assert.Equal("ORG-1", model.OrganizationCode);
     }
 
     [Fact]
     public async Task GetFieldsAsync_DeserialisesOptionsJson()
     {
         var harness = new MandEManagerHarness();
+        harness.Catalog.SubActivities.Add(new MandESubActivity
+        {
+            Id = 1,
+            Name = "Tilling",
+            MandEActivityTypeId = 55,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
         harness.Catalog.FieldDefinitions.Add(new MandEFieldDefinition
         {
             Id = 1,
@@ -160,21 +181,32 @@ public sealed class MandEActivityCatalogTests
             Key = "soil_type",
             Type = "select",
             OptionsJson = """["clay","loam","sand"]""",
-            IsRequired = true
+            IsRequired = true,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
         });
 
-        var field = Assert.Single((await harness.Manager.GetFieldsAsync(1)).ToList());
+        var field = Assert.Single((await harness.Manager.GetFieldsAsync(
+            1, MandEManagerHarness.Query(organizationCode: "ORG-1"))).ToList());
 
         Assert.Equal("soil_type", field.Key);
         Assert.Equal("select", field.FieldType);
         Assert.True(field.IsRequired);
-        Assert.Equal(["clay", "loam", "sand"], field.Options);
+        Assert.Equal(["clay", "loam", "sand"], field.Options!);
     }
 
     [Fact]
     public async Task GetFieldsAsync_ReturnsNullOptionsWhenJsonMissing()
     {
         var harness = new MandEManagerHarness();
+        harness.Catalog.SubActivities.Add(new MandESubActivity
+        {
+            Id = 1,
+            Name = "Tilling",
+            MandEActivityTypeId = 55,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
+        });
         harness.Catalog.FieldDefinitions.Add(new MandEFieldDefinition
         {
             Id = 1,
@@ -182,10 +214,13 @@ public sealed class MandEActivityCatalogTests
             Label = "Notes",
             Key = "notes",
             Type = "text",
-            OptionsJson = null
+            OptionsJson = null,
+            BelongToBusinessCode = "BIZ-001",
+            OrganizationCode = "ORG-1"
         });
 
-        var field = Assert.Single((await harness.Manager.GetFieldsAsync(1)).ToList());
+        var field = Assert.Single((await harness.Manager.GetFieldsAsync(
+            1, MandEManagerHarness.Query(organizationCode: "ORG-1"))).ToList());
 
         Assert.Null(field.Options);
     }

@@ -69,6 +69,22 @@
           "value": "__PROD_OTEL_EXPORTER_OTLP_PROTOCOL__"
         },
         {
+          "name": "OTEL_TRACES_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "OTEL_METRICS_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "OTEL_LOGS_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "OTEL_PROPAGATORS",
+          "value": "tracecontext"
+        },
+        {
           "name": "OTEL_TRACES_SAMPLER",
           "value": "parentbased_traceidratio"
         },

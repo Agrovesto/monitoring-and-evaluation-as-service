@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using OpenTelemetry;
+using OpenTelemetry.Exporter;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -62,6 +65,19 @@ internal sealed class HostContextEnricher : ILogEventEnricher
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("ProcessId", _processId));
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty(
             "ThreadId", Environment.CurrentManagedThreadId));
+    }
+}
+
+internal sealed class ActivityTraceEnricher : ILogEventEnricher
+{
+    public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
+    {
+        var activity = Activity.Current;
+        if (activity is null || activity.IdFormat != ActivityIdFormat.W3C)
+            return;
+
+        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("TraceId", activity.TraceId.ToHexString()));
+        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("SpanId", activity.SpanId.ToHexString()));
     }
 }
 
@@ -144,6 +160,7 @@ internal static class ObservabilityExtensions
                 .Enrich.WithProperty("ServiceVersion", serviceVersion)
                 .Enrich.WithProperty("Environment", context.HostingEnvironment.EnvironmentName)
                 .Enrich.With(new HostContextEnricher())
+                .Enrich.With(new ActivityTraceEnricher())
                 .MinimumLevel.Is(options.MinimumLevel);
 
             foreach (var (category, level) in DefaultOverrides)
@@ -183,10 +200,16 @@ internal static class ObservabilityExtensions
                     "{Properties:j}{NewLine}{Exception}");
             }
 
-            if (options.OpenTelemetryEnabled)
+            if (options.OpenTelemetryEnabled &&
+                string.Equals(context.Configuration["OTEL_LOGS_EXPORTER"], "otlp",
+                    StringComparison.OrdinalIgnoreCase))
             {
-                var endpoint = OtlpConfiguration.ResolveEndpoint(context.Configuration)
-                               ?? "http://localhost:4317";
+                var endpoint = OtlpConfiguration.ResolveEndpoint(context.Configuration);
+                if (string.IsNullOrWhiteSpace(endpoint))
+                {
+                    throw new InvalidOperationException(
+                        "OTEL_LOGS_EXPORTER=otlp requires OTEL_EXPORTER_OTLP_ENDPOINT.");
+                }
 
                 var protocol = OtlpConfiguration.UsesHttpProtobuf(context.Configuration)
                     ? OtlpProtocol.HttpProtobuf
@@ -196,11 +219,13 @@ internal static class ObservabilityExtensions
                 {
                     openTelemetry.Endpoint = endpoint;
                     openTelemetry.Protocol = protocol;
+                    openTelemetry.OnBeginSuppressInstrumentation = SuppressInstrumentationScope.Begin;
                     openTelemetry.ResourceAttributes = new Dictionary<string, object>
                     {
-                        ["service.name"] = serviceName,
+                        ["service.name"] = context.Configuration["OTEL_SERVICE_NAME"] ?? serviceName,
+                        ["service.namespace"] = "agrovesto",
                         ["service.version"] = serviceVersion,
-                        ["deployment.environment"] = context.HostingEnvironment.EnvironmentName
+                        ["deployment.environment.name"] = context.HostingEnvironment.EnvironmentName
                     };
 
                     var headers = OtlpConfiguration.ResolveHeaders(context.Configuration);
@@ -236,10 +261,10 @@ internal static class ObservabilityExtensions
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             app.Logger.LogInformation(
-                "monitoring-evaluation ready. Started {Uptime:0.0}s ago; telemetry exporting to {Collector}",
+                "moneval ready. Started {Uptime:0.0}s ago; telemetry exporting to {Collector}",
                 (DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds,
                 OtlpConfiguration.ResolveEndpoint(app.Configuration)
-                ?? "unset (OTLP default localhost:4317)");
+                ?? "unset (OTLP logs exporter disabled)");
         });
     }
 }

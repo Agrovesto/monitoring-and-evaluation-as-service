@@ -102,10 +102,13 @@ internal static class TelemetryRegistration
         services.Configure<TelemetryOptions>(section);
         var options = section.Get<TelemetryOptions>() ?? new TelemetryOptions();
 
-        if (!options.Enabled)
+        if (!options.Enabled ||
+            configuration.GetValue<bool>("OTEL_SDK_DISABLED"))
         {
             return services;
         }
+
+        serviceName = configuration["OTEL_SERVICE_NAME"] ?? serviceName;
 
         var sampler = BuildSampler(options, configuration, environment);
         var protocol = OtlpConfiguration.UsesHttpProtobuf(configuration, options.Protocol.ToString())
@@ -121,7 +124,8 @@ internal static class TelemetryRegistration
                 .AddAttributes(new[]
                 {
                     new KeyValuePair<string, object>("deployment.environment", environment.EnvironmentName),
-                    new KeyValuePair<string, object>("service.namespace", "agrovesto.nomaos"),
+                    new KeyValuePair<string, object>("deployment.environment.name", environment.EnvironmentName),
+                    new KeyValuePair<string, object>("service.namespace", "agrovesto"),
                     new KeyValuePair<string, object>("host.name", Environment.MachineName)
                 })
                 .AddTelemetrySdk());
@@ -144,6 +148,10 @@ internal static class TelemetryRegistration
                         o.RecordException = true;
                         o.FilterHttpRequestMessage = _ => true;
                     })
+                    .AddSqlClientInstrumentation(o =>
+                    {
+                        o.RecordException = false;
+                    })
                     .AddSource(MonevalTelemetry.ActivitySourceName)
                     .AddSource("Agrovesto.Backend.*");
 
@@ -152,10 +160,14 @@ internal static class TelemetryRegistration
                     tracing.AddSource(source);
                 }
 
-                tracing.AddOtlpExporter(exporter =>
+                if (!string.IsNullOrWhiteSpace(endpoint) &&
+                    !string.Equals(configuration["OTEL_TRACES_EXPORTER"], "none", StringComparison.OrdinalIgnoreCase))
                 {
-                    ConfigureExporter(exporter, endpoint, protocol, headers);
-                });
+                    tracing.AddOtlpExporter(exporter =>
+                    {
+                        ConfigureExporter(exporter, endpoint, protocol, headers);
+                    });
+                }
 
                 if (console)
                 {
@@ -183,11 +195,15 @@ internal static class TelemetryRegistration
                     metrics.AddMeter(meter);
                 }
 
-                metrics.AddOtlpExporter(exporter =>
+                if (!string.IsNullOrWhiteSpace(endpoint) &&
+                    !string.Equals(configuration["OTEL_METRICS_EXPORTER"], "none", StringComparison.OrdinalIgnoreCase))
                 {
-                    ConfigureExporter(exporter, endpoint, protocol, headers);
-                    exporter.ExportProcessorType = ExportProcessorType.Batch;
-                });
+                    metrics.AddOtlpExporter(exporter =>
+                    {
+                        ConfigureExporter(exporter, endpoint, protocol, headers);
+                        exporter.ExportProcessorType = ExportProcessorType.Batch;
+                    });
+                }
 
                 if (console)
                 {
