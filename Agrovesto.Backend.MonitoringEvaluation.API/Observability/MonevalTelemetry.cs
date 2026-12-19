@@ -16,7 +16,7 @@ namespace Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 /// </remarks>
 public static class MonevalTelemetry
 {
-    public const string ServiceName = "monitoring-evaluation";
+    public const string ServiceName = "moneval";
     public const string ActivitySourceName = MonevalMeters.ActivitySourceName;
     public const string MeterName = MonevalMeters.MeterName;
 
