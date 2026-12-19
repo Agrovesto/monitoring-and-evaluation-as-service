@@ -92,10 +92,9 @@ WORKDIR /app
 ########################################
 # APPLICATION RUNTIME
 #
-# ECS and local containers use port 8080 by
-# default. The health probe follows ASPNETCORE_URLS
-# or ASPNETCORE_HTTP_PORTS for blue/green slots;
-# HEALTHCHECK_PORT can explicitly override it.
+# Moneval staging uses blue/green ports 5015 and 5016.
+# The deployment sets all three port variables for the selected
+# slot; 5015 is the safe default for manual container starts.
 ########################################
 ENV DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false \
@@ -103,7 +102,7 @@ ENV DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_GCConserveMemory=5 \
     DOTNET_GCHeapHardLimitPercent=75 \
     DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=6 \
-    ASPNETCORE_HTTP_PORTS=8080 \
+    ASPNETCORE_HTTP_PORTS=5015 \
     ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
 
 ########################################
@@ -120,7 +119,7 @@ RUN mkdir -p /app/logs \
 ########################################
 # PORT AND LIVENESS PROBE
 ########################################
-EXPOSE 8080
+EXPOSE 5015 5016
 
 HEALTHCHECK --interval=30s \
   --timeout=5s \
@@ -131,11 +130,11 @@ HEALTHCHECK --interval=30s \
         port="${port%%;*}"; \
         port="${port##*:}"; \
       else \
-        port="${ASPNETCORE_HTTP_PORTS:-8080}"; \
+        port="${ASPNETCORE_HTTP_PORTS:-5015}"; \
         port="${port%%;*}"; \
       fi; \
       port="${port%%/*}"; \
-      case "$port" in *[!0-9]*|'') port=8080 ;; esac; \
+      case "$port" in *[!0-9]*|'') port=5015 ;; esac; \
       port="${HEALTHCHECK_PORT:-$port}"; \
       curl --fail --silent --show-error --max-time 4 \
         "http://127.0.0.1:${port}/health/live" || exit 1
