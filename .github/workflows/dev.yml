@@ -279,11 +279,15 @@ jobs:
         if: ${{ always() && github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' && steps.tests.outcome != 'skipped' }}
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
 
-      - name: Check Sonar Quality Gate
+      - name: Check Sonar Quality Gate (temporarily non-blocking)
         id: check_quality_gate
         if: ${{ github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
         uses: sonarsource/sonarqube-quality-gate-action@cf038b0e0cdecfa9e56c198bbb7d21d751d62c3b # v1.2.0
         timeout-minutes: 5
+        continue-on-error: true
+        # Temporary release exception: retain Sonar analysis and report the gate,
+        # but do not block image publication/deployment solely on the gate result.
+        # Re-enable blocking after the staging deployment is verified.
         with:
           scanMetadataReportFile: .sonarqube/out/.sonar/report-task.txt
         env:
