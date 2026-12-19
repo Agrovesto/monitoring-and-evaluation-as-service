@@ -176,7 +176,7 @@ public sealed class VaultConfigurationTests
     [Fact]
     public void MergeSecrets_EnvironmentOverridesVault()
     {
-        const string variable = "MONEVAL_TEST_JWT_KEY";
+        const string variable = "MONEVAL_TEST_JWT__KEY";
         var original = Environment.GetEnvironmentVariable(variable);
 
         try
