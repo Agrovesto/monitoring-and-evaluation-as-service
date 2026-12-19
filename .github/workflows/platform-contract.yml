@@ -2,7 +2,7 @@ name: Platform Contract - .NET 10, Tests and NuGet Audit
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, staging]
   push:
     branches: [dev]
   workflow_dispatch:
