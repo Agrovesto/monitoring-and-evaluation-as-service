@@ -7,11 +7,7 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
 
-    <!-- Coverage: collect via coverlet, emit Cobertura + OpenCover for CI upload. -->
-    <CollectCoverage>true</CollectCoverage>
-    <CoverletOutput>./TestResults/</CoverletOutput>
-    <CoverletOutputFormat>cobertura,opencover</CoverletOutputFormat>
-    <Threshold>0</Threshold>
+    <!-- Coverage is collected by coverlet.collector using tests/coverlet.runsettings. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
     <RootNamespace>Agrovesto.Backend.MonitoringEvaluation.API.Tests</RootNamespace>
