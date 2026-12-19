@@ -31,13 +31,16 @@ public sealed class HealthCheckResponseTests
     public void Build_IncludesServiceIdentityUptimeAndChecks()
     {
         var payload = HealthCheckEndpoint.Build(Report(HealthStatus.Healthy),
-            "monitoring-evaluation", "1.0.0");
+            "moneval", "1.0.0");
         var json = System.Text.Json.JsonSerializer.Serialize(payload);
 
-        Assert.Contains("monitoring-evaluation", json);
-        Assert.Contains("uptime_seconds", json);
+        Assert.Contains("moneval", json);
+        Assert.Contains("uptimeSeconds", json);
+        Assert.Contains("totalDurationMs", json);
+        Assert.Contains("ready", json);
         Assert.Contains("sql-server", json);
-        Assert.Contains("database", json);
+        Assert.DoesNotContain("db-1", json);
+        Assert.DoesNotContain("last_error", json);
     }
 
     [Fact]
@@ -46,9 +49,12 @@ public sealed class HealthCheckResponseTests
         // BuildSummary returns object; the tests need the concrete dictionary.
         var summary = Assert.IsType<Dictionary<string, object?>>(
             HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Healthy),
-                "monitoring-evaluation", "1.0.0", includeChecks: false));
+                "moneval", "1.0.0", includeChecks: false));
 
         Assert.Equal("Healthy", summary["status"]);
+        Assert.True(Assert.IsType<bool>(summary["ready"]));
+        Assert.Contains("totalDurationMs", summary.Keys);
+        Assert.Contains("uptimeSeconds", summary.Keys);
         Assert.False(summary.ContainsKey("checks"));
     }
 
@@ -57,7 +63,7 @@ public sealed class HealthCheckResponseTests
     {
         var summary = Assert.IsType<Dictionary<string, object?>>(
             HealthCheckEndpoint.BuildSummary(Report(HealthStatus.Degraded, HealthStatus.Healthy),
-                "monitoring-evaluation", "1.0.0", includeChecks: true));
+                "moneval", "1.0.0", includeChecks: true));
 
         var checks = Assert.IsType<Dictionary<string, HealthCheckEndpoint.HealthCheckSummaryEntry>>(summary["checks"]);
         Assert.Equal("Healthy", checks["sql-server"].Status);
