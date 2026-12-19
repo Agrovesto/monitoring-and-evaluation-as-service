@@ -84,7 +84,7 @@ into the corresponding .NET configuration keys. Values must be scalar;
 multiline and duplicate normalized keys are rejected.
 
 The Moneval application supplies its staging Vault path in
-`appsettings.Staging.json` (`moneval/staging/appsetting`). Before ECR image
+`appsettings.Staging.json` (`moneval/staging/appsettings`). Before ECR image
 pull or candidate-container creation, the deployment helper decodes the
 Base64 AppRole values, performs an AppRole login, and verifies read access to
 the KV v2 secret. Credentials and the Vault token are never printed. Invalid
