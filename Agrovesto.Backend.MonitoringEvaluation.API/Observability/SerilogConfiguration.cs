@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using OpenTelemetry;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -183,10 +184,16 @@ internal static class ObservabilityExtensions
                     "{Properties:j}{NewLine}{Exception}");
             }
 
-            if (options.OpenTelemetryEnabled)
+            if (options.OpenTelemetryEnabled &&
+                string.Equals(context.Configuration["OTEL_LOGS_EXPORTER"], "otlp",
+                    StringComparison.OrdinalIgnoreCase))
             {
-                var endpoint = OtlpConfiguration.ResolveEndpoint(context.Configuration)
-                               ?? "http://localhost:4317";
+                var endpoint = OtlpConfiguration.ResolveEndpoint(context.Configuration);
+                if (string.IsNullOrWhiteSpace(endpoint))
+                {
+                    throw new InvalidOperationException(
+                        "OTEL_LOGS_EXPORTER=otlp requires OTEL_EXPORTER_OTLP_ENDPOINT.");
+                }
 
                 var protocol = OtlpConfiguration.UsesHttpProtobuf(context.Configuration)
                     ? OtlpProtocol.HttpProtobuf
@@ -196,11 +203,13 @@ internal static class ObservabilityExtensions
                 {
                     openTelemetry.Endpoint = endpoint;
                     openTelemetry.Protocol = protocol;
+                    openTelemetry.OnBeginSuppressInstrumentation = SuppressInstrumentationScope.Begin;
                     openTelemetry.ResourceAttributes = new Dictionary<string, object>
                     {
-                        ["service.name"] = serviceName,
+                        ["service.name"] = context.Configuration["OTEL_SERVICE_NAME"] ?? serviceName,
+                        ["service.namespace"] = "agrovesto",
                         ["service.version"] = serviceVersion,
-                        ["deployment.environment"] = context.HostingEnvironment.EnvironmentName
+                        ["deployment.environment.name"] = context.HostingEnvironment.EnvironmentName
                     };
 
                     var headers = OtlpConfiguration.ResolveHeaders(context.Configuration);
@@ -236,10 +245,10 @@ internal static class ObservabilityExtensions
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             app.Logger.LogInformation(
-                "monitoring-evaluation ready. Started {Uptime:0.0}s ago; telemetry exporting to {Collector}",
+                "moneval ready. Started {Uptime:0.0}s ago; telemetry exporting to {Collector}",
                 (DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds,
                 OtlpConfiguration.ResolveEndpoint(app.Configuration)
-                ?? "unset (OTLP default localhost:4317)");
+                ?? "unset (OTLP logs exporter disabled)");
         });
     }
 }
