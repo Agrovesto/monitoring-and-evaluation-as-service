@@ -40,8 +40,8 @@ jobs:
       - name: Build complete solution
         run: dotnet build Nomaos.MonitoringEvaluation.sln --configuration Release --no-restore
 
-      - name: Run all solution tests with coverage
-        run: dotnet test Nomaos.MonitoringEvaluation.sln --configuration Release --no-build --logger "trx;LogFileName=platform-tests.trx" --collect:"XPlat Code Coverage" --results-directory ./coverage
+      # Tests and coverage run once in the dedicated Tests + Coverage job in dev.yml.
+      # Keep this workflow focused on architecture validation, build and NuGet auditing.
 
       - name: Report vulnerable and outdated packages
         if: steps.setup-dotnet.outcome == 'success'
@@ -65,10 +65,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: platform-contract-test-results
+          name: platform-contract-audit-results
           path: |
-            coverage/**
-            **/TestResults/**
             nuget-vulnerable.txt
             nuget-outdated.txt
           if-no-files-found: warn
