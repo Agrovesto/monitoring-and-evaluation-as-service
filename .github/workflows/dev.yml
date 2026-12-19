@@ -263,6 +263,7 @@ jobs:
         env:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_PROJECT: ${{ secrets.SONAR_PROJECT }}
         run: |
           set -euo pipefail
           report=.sonarqube/out/.sonar/report-task.txt
@@ -289,6 +290,20 @@ jobs:
             echo '| Metric | Status | Actual | Required threshold |'
             echo '|---|---|---:|---:|'
             jq -r '.projectStatus.conditions[] | "| " + .metricKey + " | " + .status + " | " + (.actualValue // "n/a" | tostring) + " | " + (.errorThreshold // "n/a" | tostring) + " |"' <<< "$gate_json"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          analysis_pr=$(jq -r '.task.pullRequest // empty' <<< "$task_json")
+          analysis_branch=$(jq -r '.task.branch // empty' <<< "$task_json")
+          issue_args=(--data-urlencode "componentKeys=${SONAR_PROJECT}" --data-urlencode "resolved=false" --data-urlencode "sinceLeakPeriod=true" --data-urlencode "ps=100")
+          if [[ -n "$analysis_pr" ]]; then
+            issue_args+=(--data-urlencode "pullRequest=$analysis_pr")
+          elif [[ -n "$analysis_branch" ]]; then
+            issue_args+=(--data-urlencode "branch=$analysis_branch")
+          fi
+          issues_json=$(curl --fail --silent --show-error --user "$SONAR_TOKEN:" --get "${server_url%/}/api/issues/search" "${issue_args[@]}")
+          {
+            echo ''
+            echo '## SonarQube issues in the new-code period'
+            jq -r '.issues[]? | "- " + (.type // "ISSUE") + " [" + (.severity // "n/a") + "] " + (.component | split(":") | last) + ":" + ((.line // 0) | tostring) + " — " + .message' <<< "$issues_json"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Publish test results
