@@ -191,7 +191,8 @@ public sealed class TelemetryTests
         StartupTracker.MarkFailed("step 1", new InvalidOperationException("boom"));
 
         Assert.Equal(StartupTracker.State.Failed, StartupTracker.Current);
-        Assert.Contains("boom", StartupTracker.LastError);
+        Assert.Equal("Startup failed; inspect application logs.", StartupTracker.LastError);
+        Assert.DoesNotContain("boom", StartupTracker.LastError);
         Assert.Single(StartupTracker.RecordedFailures);
     }
 }
