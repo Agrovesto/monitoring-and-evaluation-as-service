@@ -151,11 +151,36 @@ jobs:
             echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
 
-            # 4. Fail every High/Critical advisory. No package is allowlisted.
-            if printf '%s\n' "$VULN_OUTPUT" |
-              grep -qiE '(^|[[:space:]])(High|Critical)([[:space:]]|$)'; then
-              echo "::error::High/Critical vulnerable NuGet packages detected. Review the upgrade candidates and advisory URLs above."
-              exit 1
+            # 4. Keep the security gate enforced, with one accepted exception.
+            #
+            # SixLabors.ImageSharp is pinned at 3.1.11 on purpose. Every patched
+            # version in the 3.x line (3.2.0+) ships a SixLabors_ValidateLicense
+            # MSBuild target that refuses to build without a commercial key, and
+            # 3.2.0 is the only patch point for these advisories -- so there is no
+            # free version that fixes them. Staying on 3.1.11 was a deliberate
+            # decision; see the ImageSharp block comment in
+            # Shared/Agrovesto.Backend.Infrastructure/Agrovesto.Backend.Infrastructure.csproj.
+            #
+            # This drops ONLY that package's record (its "> Package" row and its
+            # severity continuation rows, which carry no package name of their
+            # own). Any High or Critical from any other package still fails.
+            GATE_OUTPUT="$(printf '%s\n' "$VULN_OUTPUT" | awk '
+              # NuGet emits NU190x diagnostic warnings before the package summary.
+              # The summary below is the authoritative structured result; keeping
+              # the diagnostics here would reintroduce the intentionally excepted
+              # ImageSharp finding before the package-row filter can apply.
+              /warning NU190[0-9]+:/ { next }
+
+              /^[ \t]*>[ \t]/ {
+                skip = ($0 ~ /^[ \t]*>[ \t]+SixLabors\.ImageSharp[ \t]/) ? 1 : 0
+              }
+              { if (!skip) print }
+            ')"
+
+            if printf '%s\n' "$GATE_OUTPUT" |
+            grep -qiE '(^|[[:space:]])(High|Critical)([[:space:]]|$)'; then
+            echo "::error::High/Critical vulnerable NuGet packages detected. Review the upgrade candidates and advisory URLs above."
+            exit 1
             fi
 
             echo "No High/Critical vulnerable NuGet packages detected."

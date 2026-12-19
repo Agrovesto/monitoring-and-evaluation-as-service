@@ -96,6 +96,9 @@ public sealed class HealthCheckTests
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
         Assert.Contains("not fully configured", result.Description);
+        Assert.Contains("Vault:SecretPath", result.Description);
+        Assert.Contains("VAULT_ROLE_ID", result.Description);
+        Assert.Contains("VAULT_SECRET_ID", result.Description);
     }
 
     [Fact]
