@@ -24,8 +24,30 @@ public sealed class VaultSecretAvailabilityHealthCheck(
 
         if (!settings.IsConfigured)
         {
+            var missingSettings = new List<string>();
+
+            if (string.IsNullOrWhiteSpace(settings.Uri))
+            {
+                missingSettings.Add("Vault:Uri / VAULT_ADDR");
+            }
+
+            if (string.IsNullOrWhiteSpace(settings.SecretPath))
+            {
+                missingSettings.Add("Vault:SecretPath");
+            }
+
+            if (string.IsNullOrWhiteSpace(settings.Token)
+                && string.IsNullOrWhiteSpace(settings.TokenFile)
+                && (string.IsNullOrWhiteSpace(settings.RoleId)
+                    || string.IsNullOrWhiteSpace(settings.SecretId)))
+            {
+                missingSettings.Add(
+                    "VAULT_ROLE_ID and VAULT_SECRET_ID (or Vault:Token / Vault:TokenFile)");
+            }
+
             return Task.FromResult(HealthCheckResult.Unhealthy(
-                "Vault is enabled but not fully configured (uri, path or credentials missing)."));
+                "Vault is enabled but not fully configured. Missing: "
+                + string.Join("; ", missingSettings) + "."));
         }
 
         var snapshot = OptionsTracker.Snapshot();
