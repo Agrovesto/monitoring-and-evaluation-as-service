@@ -34,28 +34,21 @@ public static class HealthCheckEndpoint
         return new
         {
             status = report.Status.ToString(),
+            ready = report.Status != HealthStatus.Unhealthy,
             service = serviceName,
             version = serviceVersion,
             environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Unknown",
             timestamp = DateTimeOffset.UtcNow.ToString("O"),
-            duration_ms = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
-            uptime_seconds = Math.Round(uptime.TotalSeconds, 2),
-            startup = new
-            {
-                state = StartupTracker.Current.ToString(),
-                started_at = StartupTracker.StartedAt.ToString("O"),
-                ready_at = StartupTracker.ReadyAt?.ToString("O"),
-                duration_ms = Math.Round(StartupTracker.StartupDuration.TotalMilliseconds, 1),
-                last_error = StartupTracker.LastError
-            },
+            totalDurationMs = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
+            uptimeSeconds = Math.Round(uptime.TotalSeconds, 2),
             checks = report.Entries.Select(entry => new
             {
                 name = entry.Key,
                 status = entry.Value.Status.ToString(),
-                description = entry.Value.Description,
-                duration_ms = Math.Round(entry.Value.Duration.TotalMilliseconds, 1),
-                tags = entry.Value.Tags,
-                data = entry.Value.Data
+                description = entry.Value.Status == HealthStatus.Healthy
+                    ? "Check passed"
+                    : "Check requires attention",
+                durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 1)
             })
         };
     }
@@ -66,11 +59,12 @@ public static class HealthCheckEndpoint
         var payload = new Dictionary<string, object?>
         {
             ["status"] = report.Status.ToString(),
+            ["ready"] = report.Status != HealthStatus.Unhealthy,
             ["service"] = serviceName,
             ["version"] = serviceVersion,
             ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
-            ["duration_ms"] = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
-            ["uptime_seconds"] = Math.Round((DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds, 2)
+            ["totalDurationMs"] = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
+            ["uptimeSeconds"] = Math.Round((DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds, 2)
         };
 
         if (includeChecks)
@@ -92,7 +86,7 @@ public static class HealthCheckEndpoint
     public sealed record HealthCheckSummaryEntry(
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("description")] string? Description,
-        [property: JsonPropertyName("duration_ms")] double DurationMs);
+        [property: JsonPropertyName("durationMs")] double DurationMs);
 
     /// <summary>Determines the HTTP status code for a health status.</summary>
     public static int StatusCodeFor(HealthStatus status)
