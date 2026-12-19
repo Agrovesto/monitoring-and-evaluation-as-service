@@ -1,12 +1,9 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Options;
-using OpenTelemetry;
-using OpenTelemetry.Exporter;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry;
-using Serilog.Sinks.SystemConsole.Themes;
+using Serilog.Formatting.Json;
 
 namespace Agrovesto.Backend.MonitoringEvaluation.API.Observability;
 
@@ -65,19 +62,6 @@ internal sealed class HostContextEnricher : ILogEventEnricher
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("ProcessId", _processId));
         logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty(
             "ThreadId", Environment.CurrentManagedThreadId));
-    }
-}
-
-internal sealed class ActivityTraceEnricher : ILogEventEnricher
-{
-    public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
-    {
-        var activity = Activity.Current;
-        if (activity is null || activity.IdFormat != ActivityIdFormat.W3C)
-            return;
-
-        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("TraceId", activity.TraceId.ToHexString()));
-        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("SpanId", activity.SpanId.ToHexString()));
     }
 }
 
@@ -160,7 +144,6 @@ internal static class ObservabilityExtensions
                 .Enrich.WithProperty("ServiceVersion", serviceVersion)
                 .Enrich.WithProperty("Environment", context.HostingEnvironment.EnvironmentName)
                 .Enrich.With(new HostContextEnricher())
-                .Enrich.With(new ActivityTraceEnricher())
                 .MinimumLevel.Is(options.MinimumLevel);
 
             foreach (var (category, level) in DefaultOverrides)
@@ -180,12 +163,7 @@ internal static class ObservabilityExtensions
 
             if (options.ConsoleEnabled)
             {
-                configuration.WriteTo.Console(
-                    outputTemplate: options.ConsoleMode == SerilogConsoleMode.Compact
-                        ? "{Timestamp:HH:mm:ss} {Level:u3} {Message:lj}{NewLine}{Exception}"
-                        : "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} " +
-                          "{Properties:j}{NewLine}{Exception}",
-                    theme: AnsiConsoleTheme.Code);
+                configuration.WriteTo.Console(new JsonFormatter(renderMessage: true));
             }
 
             if (options.FileEnabled)
@@ -200,35 +178,40 @@ internal static class ObservabilityExtensions
                     "{Properties:j}{NewLine}{Exception}");
             }
 
-            if (options.OpenTelemetryEnabled &&
-                string.Equals(context.Configuration["OTEL_LOGS_EXPORTER"], "otlp",
-                    StringComparison.OrdinalIgnoreCase))
+            if (options.OpenTelemetryEnabled)
             {
-                var endpoint = OtlpConfiguration.ResolveEndpoint(context.Configuration);
-                if (string.IsNullOrWhiteSpace(endpoint))
-                {
-                    throw new InvalidOperationException(
-                        "OTEL_LOGS_EXPORTER=otlp requires OTEL_EXPORTER_OTLP_ENDPOINT.");
-                }
+                var endpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")
+                               ?? Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")
+                               ?? context.Configuration["OpenTelemetry:Endpoint"]
+                               ?? context.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]
+                               ?? "http://localhost:4318";
 
-                var protocol = OtlpConfiguration.UsesHttpProtobuf(context.Configuration)
-                    ? OtlpProtocol.HttpProtobuf
-                    : OtlpProtocol.Grpc;
+                var protocolSetting = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_PROTOCOL")
+                                      ?? context.Configuration["OTEL_EXPORTER_OTLP_PROTOCOL"]
+                                      ?? context.Configuration["OpenTelemetry:Protocol"]
+                                      ?? "http/protobuf";
+                var protocol = protocolSetting.Trim().ToLowerInvariant() switch
+                {
+                    "http/protobuf" or "httpprotobuf" => OtlpProtocol.HttpProtobuf,
+                    "grpc" => OtlpProtocol.Grpc,
+                    _ => throw new InvalidOperationException("OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf or grpc.")
+                };
 
                 configuration.WriteTo.OpenTelemetry(openTelemetry =>
                 {
                     openTelemetry.Endpoint = endpoint;
                     openTelemetry.Protocol = protocol;
-                    openTelemetry.OnBeginSuppressInstrumentation = SuppressInstrumentationScope.Begin;
                     openTelemetry.ResourceAttributes = new Dictionary<string, object>
                     {
-                        ["service.name"] = context.Configuration["OTEL_SERVICE_NAME"] ?? serviceName,
-                        ["service.namespace"] = "agrovesto",
+                        ["service.name"] = serviceName,
                         ["service.version"] = serviceVersion,
-                        ["deployment.environment.name"] = context.HostingEnvironment.EnvironmentName
+                        ["deployment.environment.name"] = context.HostingEnvironment.EnvironmentName,
+                        ["service.namespace"] = "agrovesto"
                     };
 
-                    var headers = OtlpConfiguration.ResolveHeaders(context.Configuration);
+                    var headers = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_HEADERS")
+                                  ?? context.Configuration["OTEL_EXPORTER_OTLP_HEADERS"]
+                                  ?? context.Configuration["OpenTelemetry:Headers"];
                     if (!string.IsNullOrWhiteSpace(headers))
                     {
                         openTelemetry.Headers = headers
@@ -261,10 +244,11 @@ internal static class ObservabilityExtensions
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             app.Logger.LogInformation(
-                "moneval ready. Started {Uptime:0.0}s ago; telemetry exporting to {Collector}",
+                "monitoring-evaluation ready. Started {Uptime:0.0}s ago; telemetry exporting to {Collector}",
                 (DateTimeOffset.UtcNow - StartupTracker.StartedAt).TotalSeconds,
-                OtlpConfiguration.ResolveEndpoint(app.Configuration)
-                ?? "unset (OTLP logs exporter disabled)");
+                app.Configuration["OpenTelemetry:Endpoint"]
+                ?? app.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]
+                ?? "unset (OTLP default localhost:4317)");
         });
     }
 }

@@ -26,8 +26,8 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          # Must match global.json, which pins 8.0.423 with "rollForward": "disable".
-          dotnet-version: 8.0.423
+          # Must match global.json, which pins .NET SDK 10.0.405 with latestPatch roll-forward.
+          dotnet-version: 10.0.405
 
       - name: Restore
         run: dotnet restore Nomaos.MonitoringEvaluation.sln
@@ -187,18 +187,38 @@ jobs:
             --output text)
           echo "arn=${task_definition_arn}" >> "$GITHUB_OUTPUT"
 
-      - name: Update ECS service and wait for stability
+      - name: Update ECS service with rollback on failed stabilization
         env:
           TASK_DEFINITION_ARN: ${{ steps.register-task-definition.outputs.arn }}
         run: |
           set -euo pipefail
+          PREVIOUS_TASK_DEFINITION="$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' \
+            --output text)"
+          if [ -z "$PREVIOUS_TASK_DEFINITION" ] || [ "$PREVIOUS_TASK_DEFINITION" = "None" ]; then
+            echo "::error::Unable to resolve the currently deployed ECS task definition; refusing deployment."
+            exit 1
+          fi
+
           aws ecs update-service \
             --cluster "$ECS_CLUSTER" \
             --service "$ECS_SERVICE" \
             --task-definition "$TASK_DEFINITION_ARN" >/dev/null
-          aws ecs wait services-stable \
-            --cluster "$ECS_CLUSTER" \
-            --services "$ECS_SERVICE"
+
+          if aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"; then
+            echo "ECS service stabilized on $TASK_DEFINITION_ARN."
+          else
+            DEPLOY_STATUS=$?
+            echo "::error::New ECS deployment did not stabilize. Rolling back to $PREVIOUS_TASK_DEFINITION."
+            aws ecs update-service \
+              --cluster "$ECS_CLUSTER" \
+              --service "$ECS_SERVICE" \
+              --task-definition "$PREVIOUS_TASK_DEFINITION" >/dev/null
+            aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+            exit "$DEPLOY_STATUS"
+          fi
 
       - name: Deployment summary
         if: always()

@@ -525,9 +525,8 @@ wait_for_container_health() {
 # ---------------------------------------------------------------------------
 # APPLICATION READINESS CHECK
 #
-# Probe the candidate over its own loopback interface. Nginx reaches the
-# candidate by Docker DNS on nomaos_edge, so host-port publication is not
-# required for the blue/green release path.
+# Probe the candidate over its own Docker loopback interface. Nginx reaches the
+# candidate by Docker DNS on nomaos_edge; host-port publication is not needed.
 wait_for_container_http() {
   local container="$1"
   local port="$2"
@@ -557,45 +556,35 @@ diagnose_candidate() {
   local port="$2"
 
   log "========== CANDIDATE CONTAINER STATE =========="
-
   docker inspect "$container" \
     --format 'Status={{.State.Status}} ExitCode={{.State.ExitCode}} Error={{.State.Error}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
     2>&1 || true
 
   log "========== CANDIDATE NETWORKS =========="
-
   docker inspect "$container" \
-    --format '{{json .NetworkSettings.Networks}}' \
-    2>&1 || true
+    --format '{{json .NetworkSettings.Networks}}' 2>&1 || true
 
   log "========== CANDIDATE PORT CONFIGURATION =========="
-
   docker inspect "$container" \
-    --format '{{json .NetworkSettings.Ports}}' \
-    2>&1 || true
+    --format '{{json .NetworkSettings.Ports}}' 2>&1 || true
 
   log "========== DOCKER HEALTH HISTORY =========="
-
   docker inspect "$container" \
     --format '{{if .State.Health}}{{range .State.Health.Log}}{{println "Exit:" .ExitCode "Output:" .Output}}{{end}}{{end}}' \
     2>&1 || true
 
   log "========== APPLICATION LOGS =========="
-
   docker logs --timestamps --tail 300 "$container" 2>&1 || true
 
   log "========== APPLICATION LIVENESS RESPONSE =========="
-
   docker exec "$container" curl --silent --show-error --include --max-time 10 \
     "http://127.0.0.1:${port}${LIVE_PATH}" 2>&1 || true
 
   log "========== APPLICATION READINESS RESPONSE =========="
-
   docker exec "$container" curl --silent --show-error --include --max-time 15 \
     "http://127.0.0.1:${port}${READY_PATH}" 2>&1 || true
 
   log "========== NGINX-TO-CANDIDATE RESPONSE =========="
-
   docker exec "$NGINX_CONTAINER" wget -S -O /dev/null --timeout=5 \
     "http://${container}:${port}${READY_PATH}" 2>&1 || true
 }
@@ -793,9 +782,14 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     die "Vault AppRole preflight failed inside Docker network nomaos_data"
   fi
 
-  # The Vault preflight validates Jwt:Key, Jwt:Issuer, Jwt:Audience and
-  # ConnectionStrings:DefaultConnection across Vault and runtime environment values.
-  # The connection string may therefore be supplied by the Vault KV secret.
+  # The application uses:
+  # builder.Configuration.GetConnectionString("DefaultConnection")
+  #
+  # Therefore, the canonical .NET environment key is:
+  # ConnectionStrings__DefaultConnection
+  #
+  # Legacy DB_CONNECTION_STRING is normalized above.
+  require_nonempty_env "ConnectionStrings__DefaultConnection"
 
   # Redis may be sourced from Vault or runtime environment configuration.
   if ! env_has_nonempty_key "Redis__ConnectionString" &&
@@ -833,8 +827,8 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --restart unless-stopped \
     --network nomaos_edge \
     --env-file "$RUNTIME_ENV_FILE" \
-    --env "AWS_REGION=$AWS_REGION" \
     --env "ASPNETCORE_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
+    --env "AWS_REGION=$AWS_REGION" \
     --env "DOTNET_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT" \
     --env "ASPNETCORE_URLS=http://+:${TARGET_PORT}" \
     --env "ASPNETCORE_HTTP_PORTS=${TARGET_PORT}" \
