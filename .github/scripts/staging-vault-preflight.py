@@ -150,7 +150,7 @@ def write_migration_connection_env(path: Path, connection_string: str) -> None:
     if not connection_string.strip():
         raise VaultPreflightError("The staging SQL connection string is empty.")
 
-    if any(character in connection_string for character in ("\\x00", "\\n", "\\r")):
+    if any(character in connection_string for character in ("\x00", "\n", "\r")):
         raise VaultPreflightError(
             "The staging SQL connection string contains an unsupported newline or NUL."
         )
@@ -159,8 +159,8 @@ def write_migration_connection_env(path: Path, connection_string: str) -> None:
         flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(path, flags)
         os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\\n") as target:
-            target.write(f"ConnectionStrings__DefaultConnection={connection_string}\\n")
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as target:
+            target.write(f"ConnectionStrings__DefaultConnection={connection_string}\n")
     except OSError as exc:
         raise VaultPreflightError(
             "Unable to write the protected migration connection environment file."
