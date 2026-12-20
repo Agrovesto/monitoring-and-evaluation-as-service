@@ -9,5 +9,6 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../Shared/Agrovesto.Backend.API/Agrovesto.Backend.API.csproj" />
+    <ProjectReference Include="../../Agrovesto.Backend.MonitoringEvaluation.API/Agrovesto.Backend.MonitoringEvaluation.API.csproj" />
   </ItemGroup>
 </Project>
