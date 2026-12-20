@@ -40,7 +40,12 @@ jobs:
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            Dockerfile.migrator
+            global.json
+            Shared
+            deployment/Moneval.Migrator
 
       - name: Determine release action
         id: mode
@@ -90,6 +95,68 @@ jobs:
         id: login-ecr
         if: steps.mode.outputs.mode == 'deploy'
         uses: aws-actions/amazon-ecr-login@f2e9fc6c2b355c1890b65e6f6f0e2ac3e6e22f78 # v2.1.2
+
+      - name: Retain the API image while keeping migration artifacts
+        if: steps.mode.outputs.mode == 'deploy'
+        run: |
+          set -euo pipefail
+          aws ecr put-lifecycle-policy \
+            --repository-name "$ECR_REPOSITORY" \
+            --lifecycle-policy-text '{
+              "rules": [{
+                "rulePriority": 1,
+                "description": "Retain the latest 20 Moneval API and migration artifacts",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 20
+                },
+                "action": {"type": "expire"}
+              }]
+            }' >/dev/null
+
+      - name: Set up Docker Buildx
+        if: steps.mode.outputs.mode == 'deploy'
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      - name: Build and push separate migration artifact
+        id: migrator
+        if: steps.mode.outputs.mode == 'deploy'
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+
+          tag="migrator-${GITHUB_SHA::12}"
+          image="${REGISTRY}/${ECR_REPOSITORY}"
+
+          docker buildx build \
+            --platform linux/amd64 \
+            --file Dockerfile.migrator \
+            --tag "${image}:${tag}" \
+            --push \
+            .
+
+          digest="$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=${tag}" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)"
+
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Unable to resolve the immutable migration artifact digest."
+            exit 1
+          fi
+
+          echo "image=${image}@${digest}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Separate migration artifact"
+            echo ""
+            echo "- Tag: ${tag}"
+            echo "- Digest: ${digest}"
+            echo "- The Moneval API image is not rebuilt by this step."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Resolve immutable ECR image
         id: image
@@ -169,6 +236,7 @@ jobs:
           INSTANCE_ID: ${{ steps.instance.outputs.id }}
           DEPLOY_MODE: ${{ steps.mode.outputs.mode }}
           DEPLOY_IMAGE: ${{ steps.image.outputs.image }}
+          MIGRATOR_IMAGE: ${{ steps.migrator.outputs.image }}
           DEPLOY_TAG: ${{ steps.image.outputs.tag }}
           COMMIT_SHA: ${{ steps.image.outputs.tag || github.sha }}
         run: |
@@ -207,6 +275,7 @@ jobs:
           INSTANCE_ID: ${{ steps.instance.outputs.id }}
           DEPLOY_MODE: rollback
           DEPLOY_IMAGE: ''
+          MIGRATOR_IMAGE: ''
           DEPLOY_TAG: ${{ steps.image.outputs.tag }}
           COMMIT_SHA: ${{ github.sha }}
           SSM_COMMENT: auto-rollback-moneval-api-after-health-failure
