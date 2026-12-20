@@ -1,5 +1,4 @@
 using System.Data;
-using System.Data.Common;
 using Agrovesto.Backend.Infrastructure.DB;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,9 +45,11 @@ internal static class Program
 
     private static async Task<int> Main()
     {
+        string? connectionString = null;
+
         try
         {
-            var connectionString =
+            connectionString =
                 Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection");
 
             if (string.IsNullOrWhiteSpace(connectionString))
@@ -78,6 +79,13 @@ internal static class Program
             if (!await db.Database.CanConnectAsync())
             {
                 throw new InvalidOperationException("The migration container cannot connect to the configured SQL Server database.");
+            }
+
+            var tableLocations = await ReadTableLocationsAsync(db);
+            if (!tableLocations.Contains("dbo.__EFMigrationsHistory"))
+            {
+                throw new InvalidOperationException(
+                    "dbo.__EFMigrationsHistory is missing; automatic migration was blocked for manual database review.");
             }
 
             var applied = (await db.Database.GetAppliedMigrationsAsync())
@@ -118,7 +126,6 @@ internal static class Program
                     "EF history is inconsistent: the Outbox metadata migration is recorded without the Outbox creation migration.");
             }
 
-            var tableLocations = await ReadTableLocationsAsync(db);
             var outboxExists = tableLocations.Contains("dbo.OutboxMessages");
 
             if (pending.Contains(CreateOutboxMigration, StringComparer.Ordinal) && outboxExists)
@@ -213,8 +220,17 @@ internal static class Program
         }
         catch (Exception exception)
         {
+            var detail = exception.Message;
+            if (!string.IsNullOrEmpty(connectionString))
+            {
+                detail = detail.Replace(
+                    connectionString,
+                    "[redacted connection string]",
+                    StringComparison.Ordinal);
+            }
+
             Console.Error.WriteLine(
-                $"Moneval database migration failed: {exception.GetType().Name}: {exception.Message}");
+                $"Moneval database migration failed: {exception.GetType().Name}: {detail}");
             return 1;
         }
     }
