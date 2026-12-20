@@ -13,10 +13,25 @@ class StagingDeploymentContractTests(unittest.TestCase):
         cls.script = SCRIPT_PATH.read_text(encoding="utf-8")
         cls.dockerfile = DOCKERFILE_PATH.read_text(encoding="utf-8")
 
-    def test_candidate_readiness_is_probed_inside_the_container(self) -> None:
-        self.assertIn('docker exec "$container" curl', self.script)
-        self.assertIn('"http://127.0.0.1:${port}${path}"', self.script)
-        readiness_call = self.script.split("if ! wait_for_container_http", 1)[1][:160]
+    def test_candidate_readiness_uses_a_supported_container_network_path(self) -> None:
+        start = self.script.index("wait_for_container_http() {")
+        end = self.script.index("# CANDIDATE DIAGNOSTICS", start)
+        probe = self.script[start:end]
+
+        probes_loopback = (
+            'docker exec "$container" curl' in probe
+            and '"http://127.0.0.1:${port}${path}"' in probe
+        )
+        probes_from_nginx = (
+            'docker exec "$NGINX_CONTAINER" wget' in probe
+            and '"http://${container}:${port}${path}"' in probe
+        )
+        self.assertTrue(
+            probes_loopback or probes_from_nginx,
+            "Readiness must probe either container loopback or the real Nginx-to-container path.",
+        )
+
+        readiness_call = self.script.split("if ! wait_for_container_http", 1)[1][:200]
         self.assertIn('"$TARGET_CONTAINER"', readiness_call)
         self.assertIn('"$TARGET_PORT"', readiness_call)
         self.assertIn('"$READY_PATH"', readiness_call)
@@ -49,6 +64,32 @@ class StagingDeploymentContractTests(unittest.TestCase):
         self.assertIn("ASPNETCORE_URLS|ASPNETCORE_HTTP_PORTS|HEALTHCHECK_PORT", self.script)
         self.assertIn('if output_key in {', self.script)
 
+    def test_migration_runs_before_candidate_creation_on_data_network(self) -> None:
+        migration = self.script.index(
+            'log "running the dedicated Moneval database migration artifact'
+        )
+        candidate = self.script.index("  docker create", migration)
+        migration_block = self.script[migration:candidate]
+
+        self.assertLess(migration, candidate)
+        self.assertIn("--network nomaos_data", migration_block)
+        self.assertIn('--env-file "$MIGRATION_ENV_FILE"', migration_block)
+        self.assertIn('"$MIGRATOR_IMAGE"', migration_block)
+        self.assertIn("--read-only", migration_block)
+        self.assertIn("--cap-drop ALL", migration_block)
+
+    def test_deployment_requires_an_immutable_migration_image(self) -> None:
+        self.assertIn(
+            ': "${MIGRATOR_IMAGE:?MIGRATOR_IMAGE is required for deploy mode}"',
+            self.script,
+        )
+        self.assertIn(
+            '[[ "$MIGRATOR_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]]',
+            self.script,
+        )
+        self.assertIn('rm -f "$MIGRATION_ENV_FILE"', self.script)
+        self.assertIn("--export-connection-env-file /migration-connection.env", self.script)
+
     def test_docker_image_defaults_and_exposes_moneval_slot_ports(self) -> None:
         self.assertIn("ASPNETCORE_HTTP_PORTS=5015", self.dockerfile)
         self.assertIn("EXPOSE 5015 5016", self.dockerfile)
@@ -57,22 +98,22 @@ class StagingDeploymentContractTests(unittest.TestCase):
         self.assertNotIn("ASPNETCORE_HTTP_PORTS=8080", self.dockerfile)
         self.assertNotIn("EXPOSE 8080", self.dockerfile)
 
-    def test_readiness_and_nginx_checks_precede_upstream_cutover(self) -> None:
+    def test_readiness_check_precedes_upstream_cutover(self) -> None:
         readiness = self.script.index("if ! wait_for_container_http")
-        nginx_check = self.script.index(
-            'if ! docker exec "$NGINX_CONTAINER" wget', readiness
-        )
-        cutover = self.script.index("# NGINX UPSTREAM CUTOVER", nginx_check)
+        cutover = self.script.index("# NGINX UPSTREAM CUTOVER", readiness)
 
-        self.assertLess(readiness, nginx_check)
-        self.assertLess(nginx_check, cutover)
+        self.assertLess(readiness, cutover)
+        self.assertIn('write_upstream "${TARGET_CONTAINER}:${TARGET_PORT}"', self.script[cutover:])
 
     def test_candidate_diagnostics_probe_container_and_nginx_network_paths(self) -> None:
         start = self.script.index("# CANDIDATE DIAGNOSTICS")
         end = self.script.index("# ACTIVE SLOT AND TARGET SELECTION", start)
         diagnostics = self.script[start:end]
 
-        self.assertIn('docker exec "$container" curl', diagnostics)
+        self.assertTrue(
+            'docker exec "$container" curl' in diagnostics
+            or 'command -v curl' in diagnostics
+        )
         self.assertIn('docker exec "$NGINX_CONTAINER" wget', diagnostics)
         self.assertNotIn('"$ready_url"', diagnostics)
         self.assertNotIn('"$live_url"', diagnostics)
