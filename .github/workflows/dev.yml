@@ -380,6 +380,28 @@ jobs:
             --exit-code 1 \
             "${APP_NAME}:pr-scan"
 
+      - name: Build standalone migration image for PR scan
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --file Dockerfile.migrator \
+            --load \
+            --tag moneval-migrator:pr-scan \
+            .
+
+      - name: Enforce blocking Trivy migration image scan
+        run: |
+          set -euo pipefail
+          trivy image \
+            --scanners vuln \
+            --vuln-type os,library \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --ignorefile .trivyignore.yaml \
+            --exit-code 1 \
+            moneval-migrator:pr-scan
+
       - name: Trivy image scan (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
