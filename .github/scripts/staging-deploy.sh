@@ -63,6 +63,8 @@ fi
 RUNTIME_ENV_FILE=""
 MIGRATION_ENV_FILE=""
 MIGRATOR_IMAGE="${MIGRATOR_IMAGE:-}"
+REGISTRY=""
+ECR_LOGIN_ACTIVE=false
 
 ACTIVE_SLOT_FILE="$NOMAOS_STATE_DIR/state/$APP_NAME.active-slot"
 
@@ -721,6 +723,11 @@ cleanup_on_failure() {
 
   trap - EXIT
 
+  if [[ "$ECR_LOGIN_ACTIVE" == true && -n "$REGISTRY" ]]; then
+    docker logout "$REGISTRY" >/dev/null 2>&1 || true
+    ECR_LOGIN_ACTIVE=false
+  fi
+
   if (( rc == 0 )); then
     [[ -z "$RUNTIME_ENV_FILE" ]] || rm -f "$RUNTIME_ENV_FILE"
     [[ -z "$MIGRATION_ENV_FILE" ]] || rm -f "$MIGRATION_ENV_FILE"
@@ -870,10 +877,12 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
 
   aws ecr get-login-password --region "$AWS_REGION" |
     docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+  ECR_LOGIN_ACTIVE=true
 
   docker pull "$DEPLOY_IMAGE"
   docker pull "$MIGRATOR_IMAGE"
   docker logout "$REGISTRY" >/dev/null 2>&1 || true
+  ECR_LOGIN_ACTIVE=false
 
   log "running the dedicated Moneval database migration artifact before candidate startup"
   docker run --rm \
