@@ -7,6 +7,8 @@ on:
       - ".github/workflows/staging.yml"
       - ".github/scripts/staging-*"
       - ".github/scripts/tests/**"
+      - "Dockerfile.migrator"
+      - "deployment/Moneval.Migrator/**"
       - "Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultOptions.cs"
       - "Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs"
       - "Agrovesto.Backend.MonitoringEvaluation.API/appsettings.Staging.json"
