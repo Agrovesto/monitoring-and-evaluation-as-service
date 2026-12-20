@@ -28,30 +28,41 @@ public sealed class DatabaseConnectivityHealthCheck(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<DataContext>();
+            var sharedDb = scope.ServiceProvider.GetRequiredService<DataContext>();
+            var monevalDb = scope.ServiceProvider.GetRequiredService<MonevalDataContext>();
 
-            if (!await db.Database.CanConnectAsync(cancellationToken).ConfigureAwait(false))
+            if (!await sharedDb.Database.CanConnectAsync(cancellationToken).ConfigureAwait(false))
             {
                 stopwatch.Stop();
                 return new HealthCheckResult(FailureStatus,
-                    "Database is not reachable with the configured connection string.",
+                    "Shared Nomaos database is not reachable.",
                     data: new Dictionary<string, object> { ["duration_ms"] = stopwatch.ElapsedMilliseconds });
             }
 
-            var serverVersion = await db.Database.ExecuteSqlRawAsync(
-                "SELECT 1", cancellationToken).ConfigureAwait(false);
+            if (!await monevalDb.Database.CanConnectAsync(cancellationToken).ConfigureAwait(false))
+            {
+                stopwatch.Stop();
+                return new HealthCheckResult(FailureStatus,
+                    "Dedicated Moneval database is not reachable.",
+                    data: new Dictionary<string, object> { ["duration_ms"] = stopwatch.ElapsedMilliseconds });
+            }
+
+            await sharedDb.Database.ExecuteSqlRawAsync("SELECT 1", cancellationToken)
+                .ConfigureAwait(false);
+            await monevalDb.Database.ExecuteSqlRawAsync("SELECT 1", cancellationToken)
+                .ConfigureAwait(false);
 
             stopwatch.Stop();
 
-            var provider = db.Database.ProviderName ?? "unknown";
             var data = new Dictionary<string, object>
             {
-                ["provider"] = provider,
-                ["duration_ms"] = stopwatch.ElapsedMilliseconds,
-                ["command_result"] = serverVersion
+                ["shared_provider"] = sharedDb.Database.ProviderName ?? "unknown",
+                ["moneval_provider"] = monevalDb.Database.ProviderName ?? "unknown",
+                ["duration_ms"] = stopwatch.ElapsedMilliseconds
             };
 
-            return HealthCheckResult.Healthy($"Database reachable via {provider}.", data);
+            return HealthCheckResult.Healthy(
+                "Shared Nomaos and dedicated Moneval databases are reachable.", data);
         }
         catch (OperationCanceledException ex)
         {

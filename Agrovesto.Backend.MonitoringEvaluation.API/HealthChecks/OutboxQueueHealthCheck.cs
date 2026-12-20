@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace Agrovesto.Backend.MonitoringEvaluation.API.HealthChecks;
 
 /// <summary>
-/// Reports the outbox backlog: this service's <c>SnsOutboxDispatcher</c> only publishes
+/// Reports the outbox backlog: this service's <c>MonevalSnsOutboxDispatcher</c> only publishes
 /// messages where <c>Source == "monitoring-evaluation"</c>, so a growing backlog means SNS
 /// or the dispatcher is unhealthy.
 /// </summary>
@@ -32,7 +32,7 @@ public sealed class OutboxQueueHealthCheck(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<DataContext>();
+            var db = scope.ServiceProvider.GetRequiredService<MonevalDataContext>();
 
             var pending = await db.OutboxMessages
                 .CountAsync(message => !message.IsProcessed && message.Source == "monitoring-evaluation",

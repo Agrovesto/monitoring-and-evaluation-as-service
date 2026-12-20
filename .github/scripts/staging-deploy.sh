@@ -139,7 +139,10 @@ filtered_logs() {
 # .NET configuration keys expected by the application.
 #
 # DB_CONNECTION_STRING
-#   -> ConnectionStrings__DefaultConnection
+#   -> ConnectionStrings__MonevalConnection
+#
+# The shared ConnectionStrings__DefaultConnection comes from Vault and targets
+# the shared Nomaos database used for identity and business authorization.
 #
 # REDIS_CONNECTION_STRING
 #   -> Redis__ConnectionString
@@ -150,11 +153,11 @@ filtered_logs() {
 # VAULT_MOUNT_POINT
 #   -> Vault__MountPoint
 #
-# The application reads:
-#   builder.Configuration.GetConnectionString("DefaultConnection")
+# Moneval uses:
+#   ConnectionStrings:DefaultConnection -> shared Nomaos database from Vault
+#   ConnectionStrings:MonevalConnection -> dedicated Moneval database
 #
-# .NET maps ConnectionStrings__DefaultConnection to
-# ConnectionStrings:DefaultConnection.
+# DB_CONNECTION_STRING is a legacy alias for the dedicated Moneval connection.
 # ---------------------------------------------------------------------------
 
 canonical_env_key() {
@@ -164,7 +167,7 @@ canonical_env_key() {
       ;;
 
     DB_CONNECTION_STRING)
-      printf 'ConnectionStrings__DefaultConnection\n'
+      printf 'ConnectionStrings__MonevalConnection\n'
       ;;
 
     VAULT_SECRET_PATH)
@@ -314,7 +317,7 @@ def unique_object(pairs):
 
 aliases = {
     "REDIS_CONNECTION_STRING": "Redis__ConnectionString",
-    "DB_CONNECTION_STRING": "ConnectionStrings__DefaultConnection",
+    "DB_CONNECTION_STRING": "ConnectionStrings__MonevalConnection",
     "VAULT_SECRET_PATH": "Vault__SecretPath",
     "VAULT_MOUNT_POINT": "Vault__MountPoint",
     "VAULT_ENVIRONMENT": "Vault__Environment",
@@ -899,8 +902,12 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     die "Vault AppRole preflight or protected SQL connection export failed"
   fi
 
-  if ! awk -F= '$1 == "ConnectionStrings__DefaultConnection" && substr($0, index($0, "=") + 1) ~ /[^[:space:]]/ { found=1 } END { exit(found ? 0 : 1) }' "$MIGRATION_ENV_FILE"; then
-    die "Vault preflight did not produce the protected SQL connection environment file"
+  if ! awk -F= '
+    $1 == "ConnectionStrings__DefaultConnection" && substr($0, index($0, "=") + 1) ~ /[^[:space:]]/ { shared=1 }
+    $1 == "ConnectionStrings__MonevalConnection" && substr($0, index($0, "=") + 1) ~ /[^[:space:]]/ { moneval=1 }
+    END { exit(shared && moneval ? 0 : 1) }
+  ' "$MIGRATION_ENV_FILE"; then
+    die "Vault preflight did not produce both protected shared and Moneval SQL connection strings"
   fi
 
   # Redis may be sourced from Vault or runtime environment configuration.

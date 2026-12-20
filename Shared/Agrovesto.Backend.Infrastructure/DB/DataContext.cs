@@ -134,7 +134,12 @@ namespace Agrovesto.Backend.Infrastructure.DB
     {
         public DataContext(DbContextOptions<DataContext> options): base(options)
         {
-            
+        }
+
+        // The Moneval service can use a compatibility subclass with a different
+        // schema mapping while retaining this shared DataContext model elsewhere.
+        protected DataContext(DbContextOptions options) : base(options)
+        {
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

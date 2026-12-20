@@ -1,5 +1,9 @@
 using Agrovesto.Backend.API.Controllers.V2.Public;
 using Agrovesto.Backend.API.Extensions;
+using Agrovesto.Backend.Core.Interfaces.Services;
+using Agrovesto.Backend.Infrastructure.Logic.Repositories;
+using Agrovesto.Backend.Infrastructure.Logic.Repositories.MandEService;
+using Agrovesto.Backend.MonitoringEvaluation.API.Persistence;
 using Agrovesto.Backend.Infrastructure.DB;
 using Agrovesto.Backend.Infrastructure.Entities.Common;
 using Agrovesto.Backend.Infrastructure.ExternalServices.Outbox;
@@ -99,16 +103,45 @@ public static class MonevalHost
             ServiceVersion);
 
         // ---- Data access ---------------------------------------------------------------
-        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+        var sharedConnectionString = builder.Configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException(
-                "ConnectionStrings:DefaultConnection must be supplied by Vault (secret key 'DefaultConnection') " +
+                "ConnectionStrings:DefaultConnection must point to the shared Nomaos database and be supplied by Vault " +
                 "or the NOMAOS_ConnectionStrings__DefaultConnection environment variable.");
 
-        builder.Services.AddDbContext<DataContext>(options =>
-            options.UseSqlServer(connectionString, sqlOptions =>
+        var monevalConnectionString = builder.Configuration.GetConnectionString("MonevalConnection")
+            ?? throw new InvalidOperationException(
+                "ConnectionStrings:MonevalConnection must point to the dedicated Moneval database. " +
+                "Set DB_CONNECTION_STRING in the Moneval runtime environment or the Vault MonevalConnection key.");
+
+        // Identity, token revocation and business/organization authorization remain on
+        // the shared Nomaos database. Only M&E-owned records and the Moneval outbox use
+        // the dedicated Moneval database.
+        builder.Services.AddDbContext<MonevalSharedDataContext>(options =>
+            options.UseSqlServer(sharedConnectionString, sqlOptions =>
             {
                 sqlOptions.MigrationsAssembly(typeof(Agrovesto.Backend.API.Controllers.BaseController).Assembly.GetName().Name);
                 sqlOptions.UseNetTopologySuite();
+                sqlOptions.EnableRetryOnFailure(
+                    maxRetryCount: 5,
+                    maxRetryDelay: TimeSpan.FromSeconds(10),
+                    errorNumbersToAdd: null);
+                sqlOptions.CommandTimeout(300);
+            }));
+
+        // Existing shared services consume DataContext. Resolve that abstraction to the
+        // Moneval compatibility subclass so only the required legacy dbo mappings differ.
+        builder.Services.AddScoped<DataContext>(services =>
+            services.GetRequiredService<MonevalSharedDataContext>());
+
+        builder.Services.AddDbContext<MonevalDataContext>(options =>
+            options.UseSqlServer(monevalConnectionString, sqlOptions =>
+            {
+                sqlOptions.MigrationsAssembly(typeof(MonevalHost).Assembly.GetName().Name);
+                sqlOptions.EnableRetryOnFailure(
+                    maxRetryCount: 5,
+                    maxRetryDelay: TimeSpan.FromSeconds(10),
+                    errorNumbersToAdd: null);
+                sqlOptions.CommandTimeout(300);
             }));
 
         builder.Services.AddIdentity<User, Role>()
@@ -158,8 +191,23 @@ public static class MonevalHost
         // ---- Shared platform services --------------------------------------------------
         builder.Services.AddAppServices(builder.Configuration);
 
+        // The shared application registrations are retained for identity, tenant and
+        // business authorization. Replace only the M&E persistence adapters so those
+        // records cannot accidentally be read from or written to the shared database.
+        builder.Services.RemoveAll<IMandERepositories>();
+        builder.Services.AddScoped<IMandERepositories, MonevalMandERepositories>();
+        builder.Services.RemoveAll<IActivityEntryRepository>();
+        builder.Services.AddScoped<IActivityEntryRepository, MonevalActivityEntryRepository>();
+        builder.Services.RemoveAll<IMandEServiceRepository>();
+        builder.Services.AddScoped<IMandEServiceRepository, MonevalMandEServiceRepository>();
+
+        // Moneval's outbox is stored and dispatched in the same dedicated database as
+        // its M&E data. The default shared writer/dispatcher would target Nomaosdb.
+        builder.Services.RemoveAll<IOutboxWriter>();
+        builder.Services.AddScoped<IOutboxWriter, MonevalOutboxWriter>();
+
         // The shared registration adds background workers that belong to the monolith.
-        // This service only runs its own outbox dispatcher.
+        // This service only runs its own Moneval outbox dispatcher.
         builder.Services.RemoveAll<IHostedService>();
         builder.Services.Configure<OutboxOptions>(options => options.Source = ServiceName);
 
@@ -180,7 +228,7 @@ public static class MonevalHost
 
         builder.Services.AddDefaultAWSOptions(awsOptions);
         builder.Services.AddAWSService<IAmazonSimpleNotificationService>();
-        builder.Services.AddHostedService<SnsOutboxDispatcher>();
+        builder.Services.AddHostedService<MonevalSnsOutboxDispatcher>();
 
         // ---- Probes --------------------------------------------------------------------
         AddHealthChecks(builder.Services, builder.Configuration);

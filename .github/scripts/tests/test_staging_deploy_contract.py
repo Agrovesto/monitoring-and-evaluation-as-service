@@ -91,27 +91,41 @@ class StagingDeploymentContractTests(unittest.TestCase):
         self.assertIn('rm -f "$MIGRATION_ENV_FILE"', self.script)
         self.assertIn("--export-connection-env-file /migration-connection.env", self.script)
 
-    def test_migrator_only_applies_through_the_outbox_target(self) -> None:
+    def test_migrator_uses_a_moneval_owned_baseline_and_migrations(self) -> None:
         migrator = self.script_root / "deployment" / "Moneval.Migrator" / "Program.cs"
         source = migrator.read_text(encoding="utf-8")
 
         self.assertIn(
-            'const string CreateServiceSchemasMigration = "20261006141000_create_service_schemas";',
+            'const string BaselineMigration =',
             source,
         )
         self.assertIn(
-            "StringComparer.Ordinal.Compare(migration, AddOutboxMetadataMigration) <= 0",
+            '"20261220100000_moneval_existing_m_and_e_baseline"',
             source,
         )
         self.assertIn(
-            "await db.Database.MigrateAsync(AddOutboxMetadataMigration);",
+            '"20261220101000_move_moneval_m_and_e_and_create_outbox"',
             source,
         )
-        self.assertNotIn("await db.Database.MigrateAsync();", source)
+        self.assertIn("MonevalDataContext", source)
+        self.assertIn("ConnectionStrings__DefaultConnection", source)
+        self.assertIn("ConnectionStrings__MonevalConnection", source)
+        self.assertIn("ValidateSharedDatabaseAsync", source)
+        self.assertIn('ExpectedSharedDatabaseName = "nomaosdb"', source)
+        self.assertIn('ExpectedMonevalDatabaseName = "moneval"', source)
+        self.assertIn("await db.Database.MigrateAsync();", source)
+
+        staging_workflow = (self.script_root / ".github" / "workflows" / "staging.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Agrovesto.Backend.MonitoringEvaluation.API", staging_workflow)
+        self.assertNotIn("await db.Database.MigrateAsync(AddOutboxMetadataMigration)", source)
+
+    def test_legacy_database_connection_targets_the_dedicated_moneval_store(self) -> None:
+        self.assertIn("printf 'ConnectionStrings__MonevalConnection\\n'", self.script)
         self.assertIn(
-            "Deferring",
-            source,
-            "Later migrations owned by other services must be left for those services.",
+            '"DB_CONNECTION_STRING": "ConnectionStrings__MonevalConnection"',
+            self.script,
         )
 
     def test_ecr_credentials_are_removed_on_success_and_failure(self) -> None:
