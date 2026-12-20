@@ -77,7 +77,11 @@ public sealed class MonevalDataContextModelTests
         var options = new DbContextOptionsBuilder<MonevalSharedDataContext>()
             .UseSqlServer(
                 "Server=localhost;Database=NomaosModelOnly;User Id=unused;Password=unused;TrustServerCertificate=True;",
-                sql => sql.MigrationsAssembly("Agrovesto.Backend.API"))
+                sql =>
+                {
+                    sql.UseNetTopologySuite();
+                    sql.MigrationsAssembly("Agrovesto.Backend.API");
+                })
             .Options;
 
         return new MonevalSharedDataContext(options);
