@@ -46,5 +46,14 @@ jobs:
       - name: Restore solution
         run: dotnet restore Nomaos.MonitoringEvaluation.sln
 
+      - name: Build the standalone migration artifact
+        run: |
+          set -euo pipefail
+          dotnet publish deployment/Moneval.Migrator/Moneval.Migrator.csproj \
+            --configuration Release \
+            --runtime linux-x64 \
+            --self-contained true \
+            --output "$RUNNER_TEMP/moneval-migrator"
+
       - name: Run .NET tests
         run: dotnet test "$TEST_PROJECT" -c Release --no-restore
