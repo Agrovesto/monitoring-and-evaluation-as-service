@@ -902,8 +902,12 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     die "Vault AppRole preflight or protected SQL connection export failed"
   fi
 
-  if ! awk -F= '$1 == "ConnectionStrings__DefaultConnection" && substr($0, index($0, "=") + 1) ~ /[^[:space:]]/ { found=1 } END { exit(found ? 0 : 1) }' "$MIGRATION_ENV_FILE"; then
-    die "Vault preflight did not produce the protected SQL connection environment file"
+  if ! awk -F= '
+    $1 == "ConnectionStrings__DefaultConnection" && substr($0, index($0, "=") + 1) ~ /[^[:space:]]/ { shared=1 }
+    $1 == "ConnectionStrings__MonevalConnection" && substr($0, index($0, "=") + 1) ~ /[^[:space:]]/ { moneval=1 }
+    END { exit(shared && moneval ? 0 : 1) }
+  ' "$MIGRATION_ENV_FILE"; then
+    die "Vault preflight did not produce both protected shared and Moneval SQL connection strings"
   fi
 
   # Redis may be sourced from Vault or runtime environment configuration.
