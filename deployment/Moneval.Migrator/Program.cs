@@ -32,15 +32,22 @@ internal static class Program
     [
         "AspNetUsers",
         "AspNetRoles",
+        "AspNetUserClaims",
+        "AspNetUserLogins",
         "AspNetUserRoles",
+        "AspNetUserTokens",
         "RevokedTokens",
         "Businesses",
         "BusinessWorkers",
         "UserBusinesses",
         "Organizations",
+        "OrganizationBusinesses",
         "UserOrganizations",
         "Farmers",
-        "Farms"
+        "FarmerOrganizations",
+        "FarmerCooperatives",
+        "FarmerImages",
+        "MemberShips"
     ];
 
     private static readonly string[] RequiredOutboxColumns =
@@ -258,15 +265,22 @@ internal static class Program
             FROM (VALUES
                 (N'AspNetUsers'),
                 (N'AspNetRoles'),
+                (N'AspNetUserClaims'),
+                (N'AspNetUserLogins'),
                 (N'AspNetUserRoles'),
+                (N'AspNetUserTokens'),
                 (N'RevokedTokens'),
                 (N'Businesses'),
                 (N'BusinessWorkers'),
                 (N'UserBusinesses'),
                 (N'Organizations'),
+                (N'OrganizationBusinesses'),
                 (N'UserOrganizations'),
                 (N'Farmers'),
-                (N'Farms')
+                (N'FarmerOrganizations'),
+                (N'FarmerCooperatives'),
+                (N'FarmerImages'),
+                (N'MemberShips')
             ) AS expected(Name)
             WHERE OBJECT_ID(QUOTENAME(N'dbo') + N'.' + QUOTENAME(expected.Name), N'U') IS NULL
             ORDER BY expected.Name;
