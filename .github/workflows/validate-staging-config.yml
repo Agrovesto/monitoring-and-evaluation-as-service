@@ -108,7 +108,7 @@ jobs:
           with open("Agrovesto.Backend.MonitoringEvaluation.API/appsettings.json", encoding="utf-8") as stream:
               base_settings = json.load(stream)
           assert base_settings["Vault"]["RequiredKeys"] == (
-              "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;Outbox:TopicArn"
+              "Jwt:Key;Jwt:Issuer;Jwt:Audience;ConnectionStrings:DefaultConnection;ConnectionStrings:MonevalConnection;Outbox:TopicArn"
           )
 
           with open(".github/ecs/task-definition.template.json", encoding="utf-8") as stream:
