@@ -5,6 +5,7 @@ on:
     branches: [dev, staging]
     paths:
       - ".github/workflows/staging.yml"
+      - ".github/workflows/dev.yml"
       - ".github/scripts/staging-*"
       - ".github/scripts/tests/**"
       - "Dockerfile.migrator"
