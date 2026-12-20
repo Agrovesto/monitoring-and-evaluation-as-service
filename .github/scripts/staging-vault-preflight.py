@@ -7,6 +7,7 @@ import argparse
 import base64
 import binascii
 import json
+import os
 import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -144,8 +145,34 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
             "JWT configuration key Jwt:Key must contain at least 32 UTF-8 bytes for HS256."
         )
 
-def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
-    """Authenticate to AppRole and verify read access to the configured KV v2 secret."""
+def write_migration_connection_env(path: Path, connection_string: str) -> None:
+    """Write only the SQL connection string to a private, pre-created file."""
+    if not connection_string.strip():
+        raise VaultPreflightError("The staging SQL connection string is empty.")
+
+    if any(character in connection_string for character in ("\\x00", "\\n", "\\r")):
+        raise VaultPreflightError(
+            "The staging SQL connection string contains an unsupported newline or NUL."
+        )
+
+    try:
+        flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(path, flags)
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\\n") as target:
+            target.write(f"ConnectionStrings__DefaultConnection={connection_string}\\n")
+    except OSError as exc:
+        raise VaultPreflightError(
+            "Unable to write the protected migration connection environment file."
+        ) from exc
+
+
+def preflight_vault(
+    values: dict[str, str],
+    opener=urlopen,
+    export_connection_env_file: Path | None = None,
+) -> None:
+    """Authenticate to AppRole, verify KV access, and optionally export the SQL connection string."""
     vault_addr = values.get("VAULT_ADDR", "").strip().rstrip("/")
     parsed = urlsplit(vault_addr)
 
@@ -217,15 +244,30 @@ def preflight_vault(values: dict[str, str], opener=urlopen) -> None:
 
     validate_required_configuration(secret_data, values)
 
+    if export_connection_env_file is not None:
+        connection_string = (
+            _runtime_value(values, "ConnectionStrings:DefaultConnection")
+            or _secret_value(secret_data, "ConnectionStrings:DefaultConnection")
+        )
+        if not isinstance(connection_string, str) or not connection_string.strip():
+            raise VaultPreflightError(
+                "ConnectionStrings:DefaultConnection is unavailable for the migration runner."
+            )
+        write_migration_connection_env(export_connection_env_file, connection_string)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", required=True, type=Path)
+    parser.add_argument("--export-connection-env-file", type=Path)
     args = parser.parse_args()
 
     try:
         values = read_env_file(args.env_file)
-        preflight_vault(values)
+        preflight_vault(
+            values,
+            export_connection_env_file=args.export_connection_env_file,
+        )
     except VaultPreflightError as exc:
         print(f"Vault preflight failed: {exc}", file=sys.stderr)
         return 1
