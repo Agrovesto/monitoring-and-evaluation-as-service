@@ -233,6 +233,7 @@ public sealed class MonevalMandEServiceRepository(MonevalDataContext db) : IMand
             Id = record.Id,
             CreatedOn = record.CreatedOn,
             Values = JsonSerializer.Deserialize<Dictionary<string, object>>(record.DataJson)
+                ?? new Dictionary<string, object>()
         }).ToList();
     }
 
