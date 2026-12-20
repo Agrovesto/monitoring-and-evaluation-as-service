@@ -116,7 +116,7 @@ public static class MonevalHost
         // Identity, token revocation and business/organization authorization remain on
         // the shared Nomaos database. Only M&E-owned records and the Moneval outbox use
         // the dedicated Moneval database.
-        builder.Services.AddDbContext<DataContext>(options =>
+        builder.Services.AddDbContext<MonevalSharedDataContext>(options =>
             options.UseSqlServer(sharedConnectionString, sqlOptions =>
             {
                 sqlOptions.MigrationsAssembly(typeof(Agrovesto.Backend.API.Controllers.BaseController).Assembly.GetName().Name);
@@ -127,6 +127,11 @@ public static class MonevalHost
                     errorNumbersToAdd: null);
                 sqlOptions.CommandTimeout(300);
             }));
+
+        // Existing shared services consume DataContext. Resolve that abstraction to the
+        // Moneval compatibility subclass so only the required legacy dbo mappings differ.
+        builder.Services.AddScoped<DataContext>(services =>
+            services.GetRequiredService<MonevalSharedDataContext>());
 
         builder.Services.AddDbContext<MonevalDataContext>(options =>
             options.UseSqlServer(monevalConnectionString, sqlOptions =>
