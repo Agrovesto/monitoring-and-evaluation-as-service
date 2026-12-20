@@ -16,6 +16,7 @@ case "$DEPLOY_MODE" in
 esac
 
 DEPLOY_IMAGE="${DEPLOY_IMAGE:-}"
+MIGRATOR_IMAGE="${MIGRATOR_IMAGE:-}"
 DEPLOY_TAG="${DEPLOY_TAG:-$DEPLOY_MODE}"
 COMMIT_SHA="${COMMIT_SHA:-unknown}"
 ASPNETCORE_ENVIRONMENT="${ASPNETCORE_ENVIRONMENT:-Staging}"
@@ -25,6 +26,11 @@ SSM_COMMENT="${SSM_COMMENT:-${DEPLOY_MODE} ${APP_NAME} ${DEPLOY_TAG}}"
 
 if [[ "$DEPLOY_MODE" == deploy && "$DEPLOY_IMAGE" != *@sha256:* ]]; then
   echo "::error::DEPLOY_IMAGE must be an immutable sha256 digest for deploy mode." >&2
+  exit 2
+fi
+
+if [[ "$DEPLOY_MODE" == deploy && "$MIGRATOR_IMAGE" != *@sha256:* ]]; then
+  echo "::error::MIGRATOR_IMAGE must be an immutable sha256 digest for deploy mode." >&2
   exit 2
 fi
 
@@ -192,6 +198,7 @@ script_b64="$(tar -czf - -C .github/scripts staging-deploy.sh staging-vault-pref
 remote_command="$(jq -nr \
   --arg payload "$script_b64" \
   --arg image "$DEPLOY_IMAGE" \
+  --arg migrator "$MIGRATOR_IMAGE" \
   --arg app "$APP_NAME" \
   --arg mode "$DEPLOY_MODE" \
   --arg region "$AWS_REGION" \
@@ -199,7 +206,7 @@ remote_command="$(jq -nr \
   --arg environment "$ASPNETCORE_ENVIRONMENT" \
   --arg blue "$BLUE_PORT" \
   --arg green "$GREEN_PORT" \
-  '"workdir=$(mktemp -d) && printf %s " + ($payload|@sh) + " | base64 -d | tar -xz -C \"$workdir\" && APP_NAME=" + ($app|@sh) + " DEPLOY_MODE=" + ($mode|@sh) + " DEPLOY_IMAGE=" + ($image|@sh) + " AWS_REGION=" + ($region|@sh) + " COMMIT_SHA=" + ($commit|@sh) + " ASPNETCORE_ENVIRONMENT=" + ($environment|@sh) + " BLUE_PORT=" + ($blue|@sh) + " GREEN_PORT=" + ($green|@sh) + " bash \"$workdir/staging-deploy.sh\"; status=$?; rm -rf \"$workdir\"; exit \"$status\""')"
+  '"workdir=$(mktemp -d) && printf %s " + ($payload|@sh) + " | base64 -d | tar -xz -C \"$workdir\" && APP_NAME=" + ($app|@sh) + " DEPLOY_MODE=" + ($mode|@sh) + " DEPLOY_IMAGE=" + ($image|@sh) + " MIGRATOR_IMAGE=" + ($migrator|@sh) + " AWS_REGION=" + ($region|@sh) + " COMMIT_SHA=" + ($commit|@sh) + " ASPNETCORE_ENVIRONMENT=" + ($environment|@sh) + " BLUE_PORT=" + ($blue|@sh) + " GREEN_PORT=" + ($green|@sh) + " bash \"$workdir/staging-deploy.sh\"; status=$?; rm -rf \"$workdir\"; exit \"$status\""')"
 
 parameters="$(jq -n --arg command "$remote_command" '{commands: [$command]}')"
 
