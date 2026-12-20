@@ -32,7 +32,7 @@ public sealed class OutboxQueueHealthCheck(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<DataContext>();
+            var db = scope.ServiceProvider.GetRequiredService<MonevalDataContext>();
 
             var pending = await db.OutboxMessages
                 .CountAsync(message => !message.IsProcessed && message.Source == "monitoring-evaluation",
