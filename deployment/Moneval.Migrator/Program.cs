@@ -114,7 +114,7 @@ internal static class Program
             Console.WriteLine($"Shared dependency database: {sharedDatabaseName}");
             Console.WriteLine($"Dedicated Moneval database: {monevalDatabaseName}");
 
-            var discoveredMigrations = (await db.Database.GetMigrationsAsync()).ToArray();
+            var discoveredMigrations = db.Database.GetMigrations().ToArray();
             if (!discoveredMigrations.SequenceEqual(ExpectedMonevalMigrations, StringComparer.Ordinal))
             {
                 throw new InvalidOperationException(
