@@ -4,6 +4,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS build
 WORKDIR /src
 COPY global.json ./
 COPY Shared/ ./Shared/
+COPY Agrovesto.Backend.MonitoringEvaluation.API/ ./Agrovesto.Backend.MonitoringEvaluation.API/
 COPY deployment/Moneval.Migrator/ ./deployment/Moneval.Migrator/
 
 RUN dotnet restore deployment/Moneval.Migrator/Moneval.Migrator.csproj
