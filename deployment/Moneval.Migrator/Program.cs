@@ -28,28 +28,6 @@ internal static class Program
         "MandEChartDefinitions"
     ];
 
-    private static readonly string[] RequiredSharedTables =
-    [
-        "AspNetUsers",
-        "AspNetRoles",
-        "AspNetUserClaims",
-        "AspNetUserLogins",
-        "AspNetUserRoles",
-        "AspNetUserTokens",
-        "RevokedTokens",
-        "Businesses",
-        "BusinessWorkers",
-        "UserBusinesses",
-        "Organizations",
-        "OrganizationBusinesses",
-        "UserOrganizations",
-        "Farmers",
-        "FarmerOrganizations",
-        "FarmerCooperatives",
-        "FarmerImages",
-        "MemberShips"
-    ];
-
     private static readonly string[] RequiredOutboxColumns =
     [
         "Id",
