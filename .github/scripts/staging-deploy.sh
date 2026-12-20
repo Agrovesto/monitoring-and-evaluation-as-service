@@ -139,7 +139,10 @@ filtered_logs() {
 # .NET configuration keys expected by the application.
 #
 # DB_CONNECTION_STRING
-#   -> ConnectionStrings__DefaultConnection
+#   -> ConnectionStrings__MonevalConnection
+#
+# The shared ConnectionStrings__DefaultConnection comes from Vault and targets
+# the shared Nomaos database used for identity and business authorization.
 #
 # REDIS_CONNECTION_STRING
 #   -> Redis__ConnectionString
@@ -164,7 +167,7 @@ canonical_env_key() {
       ;;
 
     DB_CONNECTION_STRING)
-      printf 'ConnectionStrings__DefaultConnection\n'
+      printf 'ConnectionStrings__MonevalConnection\n'
       ;;
 
     VAULT_SECRET_PATH)
@@ -314,7 +317,7 @@ def unique_object(pairs):
 
 aliases = {
     "REDIS_CONNECTION_STRING": "Redis__ConnectionString",
-    "DB_CONNECTION_STRING": "ConnectionStrings__DefaultConnection",
+    "DB_CONNECTION_STRING": "ConnectionStrings__MonevalConnection",
     "VAULT_SECRET_PATH": "Vault__SecretPath",
     "VAULT_MOUNT_POINT": "Vault__MountPoint",
     "VAULT_ENVIRONMENT": "Vault__Environment",
