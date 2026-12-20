@@ -152,7 +152,7 @@ class VaultPreflightTests(unittest.TestCase):
                 export_connection_env_file=target,
             )
             self.assertEqual(
-                f"ConnectionStrings__DefaultConnection={connection_string}\\n",
+                f"ConnectionStrings__DefaultConnection={connection_string}\n",
                 target.read_text(encoding="utf-8"),
             )
             self.assertEqual(0o600, target.stat().st_mode & 0o777)
