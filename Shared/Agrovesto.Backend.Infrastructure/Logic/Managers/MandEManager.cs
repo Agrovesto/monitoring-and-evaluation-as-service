@@ -466,15 +466,19 @@ namespace Agrovesto.Backend.Infrastructure.Logic.Managers
                 if (farmer == null) throw new Exception("Farmer does not exist");
 
                 // Validate sub-activity belongs to activity type
-                var sub = await _db.MandESubActivities.AsNoTracking()
-                .SingleOrDefaultAsync(s => 
-                s.Id == dto.SubActivityId &&
-                s.MandEActivityTypeId == dto.ActivityTypeId);
+                var sub = (await _catalog.GetSubActivitiesAsync(
+                    dto.SubActivityId,
+                    args.businessCode!,
+                    args.organizationCode))
+                .SingleOrDefault(s => s.MandEActivityTypeId == dto.ActivityTypeId);
             if (sub is null) throw new InvalidOperationException("Invalid ActivityType/SubActivity combination.");
 
-            // Validate field keys exist
-            var fields = await _db.MandEFieldDefinitions.AsNoTracking()
-                .Where(f => f.MandESubActivityId == dto.SubActivityId).ToListAsync();
+            // M&E catalogue and activity data live in the dedicated Moneval database;
+            // business/tenant authorization above continues to use the shared DataContext.
+            var fields = await _catalog.GetFieldsAsync(
+                dto.SubActivityId,
+                args.businessCode!,
+                args.organizationCode);
 
             var requiredMissing = fields.Where(f => 
             f.IsRequired && 
