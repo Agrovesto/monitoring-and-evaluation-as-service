@@ -153,11 +153,11 @@ filtered_logs() {
 # VAULT_MOUNT_POINT
 #   -> Vault__MountPoint
 #
-# The application reads:
-#   builder.Configuration.GetConnectionString("DefaultConnection")
+# Moneval uses:
+#   ConnectionStrings:DefaultConnection -> shared Nomaos database from Vault
+#   ConnectionStrings:MonevalConnection -> dedicated Moneval database
 #
-# .NET maps ConnectionStrings__DefaultConnection to
-# ConnectionStrings:DefaultConnection.
+# DB_CONNECTION_STRING is a legacy alias for the dedicated Moneval connection.
 # ---------------------------------------------------------------------------
 
 canonical_env_key() {
