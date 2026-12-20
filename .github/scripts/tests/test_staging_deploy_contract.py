@@ -90,6 +90,16 @@ class StagingDeploymentContractTests(unittest.TestCase):
         self.assertIn('rm -f "$MIGRATION_ENV_FILE"', self.script)
         self.assertIn("--export-connection-env-file /migration-connection.env", self.script)
 
+    def test_ecr_credentials_are_removed_on_success_and_failure(self) -> None:
+        cleanup = self.script.index("cleanup_on_failure() {")
+        success_branch = self.script.index("if (( rc == 0 )); then", cleanup)
+        logout_guard = self.script.index('if [[ "$ECR_LOGIN_ACTIVE" == true', cleanup)
+
+        self.assertLess(logout_guard, success_branch)
+        self.assertIn('docker logout "$REGISTRY"', self.script[cleanup:success_branch])
+        self.assertIn("ECR_LOGIN_ACTIVE=false", self.script)
+        self.assertIn('ECR_LOGIN_ACTIVE=true', self.script)
+
     def test_docker_image_defaults_and_exposes_moneval_slot_ports(self) -> None:
         self.assertIn("ASPNETCORE_HTTP_PORTS=5015", self.dockerfile)
         self.assertIn("EXPOSE 5015 5016", self.dockerfile)
