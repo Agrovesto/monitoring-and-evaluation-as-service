@@ -25,4 +25,9 @@ COPY --from=build /out/ ./
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 USER $APP_UID
 
+# The migrator is a one-shot process, not a long-running HTTP service.
+# This health check validates that the published executable is present.
+HEALTHCHECK --interval=30s --timeout=5s --retries=1 \
+    CMD ["/bin/sh", "-c", "test -x /app/Moneval.Migrator"]
+
 ENTRYPOINT ["/app/Moneval.Migrator"]
