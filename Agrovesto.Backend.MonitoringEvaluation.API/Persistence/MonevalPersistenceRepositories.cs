@@ -209,11 +209,10 @@ public sealed class MonevalMandEServiceRepository(MonevalDataContext db) : IMand
         await db.SaveChangesAsync();
     }
 
-    public Task<IEnumerable<MandEChartDefinition>> GetChartByDatasetAsync(long datasetId) =>
-        db.MandEChartDefinitions.AsNoTracking()
+    public async Task<IEnumerable<MandEChartDefinition>> GetChartByDatasetAsync(long datasetId) =>
+        await db.MandEChartDefinitions.AsNoTracking()
             .Where(x => x.MandEDatasetId == datasetId)
-            .ToListAsync()
-            .ContinueWith<IEnumerable<MandEChartDefinition>>(task => task.GetAwaiter().GetResult());
+            .ToListAsync();
 
     public Task<long> GetFieldCountAsync(long datasetId) =>
         db.MandEDataFieldDefinitions.LongCountAsync(x => x.MandEDatasetId == datasetId);
@@ -237,16 +236,18 @@ public sealed class MonevalMandEServiceRepository(MonevalDataContext db) : IMand
         }).ToList();
     }
 
-    public Task<MandERecord> GetRecordByIdAsync(ListQueryParams query)
+    public async Task<MandERecord> GetRecordByIdAsync(ListQueryParams query)
     {
         var businessCode = query.businessCode?.Trim();
         var organizationCode = query.organizationCode?.Trim();
 
-        return db.MandERecords
+        var record = await db.MandERecords
             .Where(x => x.Id == query.Id
                 && x.BelongToBusinessCode == businessCode
                 && (string.IsNullOrEmpty(organizationCode) || x.OrganizationCode == organizationCode))
-            .FirstOrDefaultAsync()!;
+            .FirstOrDefaultAsync();
+
+        return record!;
     }
 }
 
