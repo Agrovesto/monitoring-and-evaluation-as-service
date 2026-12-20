@@ -94,7 +94,10 @@ class VaultPreflightTests(unittest.TestCase):
         }
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
-            FakeResponse({"data": {"data": {"Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"}, "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"}, "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"}}}}),
+            FakeResponse({"data": {"data": {"Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"}, "ConnectionStrings": {
+                    "DefaultConnection": "Server=sql.example;Database=nomaosdb;",
+                    "MonevalConnection": "Server=sql.example;Database=moneval;",
+                }, "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"}}}}),
         ]
         requests = []
 
@@ -129,7 +132,8 @@ class VaultPreflightTests(unittest.TestCase):
             "Vault__MountPoint": "kv",
             "Vault__SecretPath": "moneval/staging/appsettings",
         }
-        connection_string = "Server=sql.example;Database=moneval;User Id=app;Password=unit-test;"
+        shared_connection_string = "Server=sql.example;Database=nomaosdb;User Id=app;Password=shared-test;"
+        moneval_connection_string = "Server=sql.example;Database=moneval;User Id=app;Password=moneval-test;"
         responses = [
             FakeResponse({"auth": {"client_token": "test-token"}}),
             FakeResponse({"data": {"data": {
@@ -138,7 +142,10 @@ class VaultPreflightTests(unittest.TestCase):
                     "Issuer": "issuer",
                     "Audience": "audience",
                 },
-                "ConnectionStrings": {"DefaultConnection": connection_string},
+                "ConnectionStrings": {
+                    "DefaultConnection": shared_connection_string,
+                    "MonevalConnection": moneval_connection_string,
+                },
                 "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
             }}}),
         ]
@@ -152,7 +159,10 @@ class VaultPreflightTests(unittest.TestCase):
                 export_connection_env_file=target,
             )
             self.assertEqual(
-                f"ConnectionStrings__DefaultConnection={connection_string}\n",
+                (
+                    f"ConnectionStrings__DefaultConnection={shared_connection_string}\n"
+                    f"ConnectionStrings__MonevalConnection={moneval_connection_string}\n"
+                ),
                 target.read_text(encoding="utf-8"),
             )
             self.assertEqual(0o600, target.stat().st_mode & 0o777)
@@ -164,7 +174,8 @@ class VaultPreflightTests(unittest.TestCase):
             "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
             "Vault__MountPoint": "kv",
             "Vault__SecretPath": "moneval/staging/appsettings",
-            "ConnectionStrings__DefaultConnection": "Server=runtime-sql;Database=moneval;",
+            "ConnectionStrings__DefaultConnection": "Server=runtime-shared;Database=nomaosdb;",
+            "ConnectionStrings__MonevalConnection": "Server=runtime-moneval;Database=moneval;",
             "Jwt__Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes",
             "Jwt__Issuer": "issuer",
             "Jwt__Audience": "audience",
@@ -184,7 +195,11 @@ class VaultPreflightTests(unittest.TestCase):
                 export_connection_env_file=target,
             )
             self.assertIn(
-                "ConnectionStrings__DefaultConnection=Server=runtime-sql;Database=moneval;",
+                "ConnectionStrings__DefaultConnection=Server=runtime-shared;Database=nomaosdb;",
+                target.read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "ConnectionStrings__MonevalConnection=Server=runtime-moneval;Database=moneval;",
                 target.read_text(encoding="utf-8"),
             )
 
@@ -221,7 +236,8 @@ class VaultPreflightTests(unittest.TestCase):
             "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
             "Vault__MountPoint": "kv",
             "Vault__SecretPath": "moneval/staging/appsettings",
-            "ConnectionStrings__DefaultConnection": "Server=sql.example;Database=moneval;",
+            "ConnectionStrings__DefaultConnection": "Server=sql.example;Database=nomaosdb;",
+            "ConnectionStrings__MonevalConnection": "Server=sql.example;Database=moneval;",
             "NOMAOS_Jwt__Issuer": "https://staging.nomaos.com",
             "NOMAOS_Jwt__Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes",
             "NOMAOS_Outbox__TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval",
@@ -246,21 +262,36 @@ class VaultPreflightTests(unittest.TestCase):
         cases = (
             ("Jwt:Issuer", {
                 "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Audience": "audience"},
-                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+                "ConnectionStrings": {
+                    "DefaultConnection": "Server=sql.example;Database=nomaosdb;",
+                    "MonevalConnection": "Server=sql.example;Database=moneval;",
+                },
                 "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
             }),
             ("Jwt:Audience", {
                 "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer"},
-                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+                "ConnectionStrings": {
+                    "DefaultConnection": "Server=sql.example;Database=nomaosdb;",
+                    "MonevalConnection": "Server=sql.example;Database=moneval;",
+                },
                 "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
             }),
             ("ConnectionStrings:DefaultConnection", {
                 "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"},
+                "ConnectionStrings": {"MonevalConnection": "Server=sql.example;Database=moneval;"},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }),
+            ("ConnectionStrings:MonevalConnection", {
+                "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"},
+                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=nomaosdb;"},
                 "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
             }),
             ("Outbox:TopicArn", {
                 "Jwt": {"Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes", "Issuer": "issuer", "Audience": "audience"},
-                "ConnectionStrings": {"DefaultConnection": "Server=sql.example;Database=moneval;"},
+                "ConnectionStrings": {
+                    "DefaultConnection": "Server=sql.example;Database=nomaosdb;",
+                    "MonevalConnection": "Server=sql.example;Database=moneval;",
+                },
             }),
         )
 
