@@ -12,6 +12,7 @@ class StagingDeploymentContractTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.script = SCRIPT_PATH.read_text(encoding="utf-8")
         cls.dockerfile = DOCKERFILE_PATH.read_text(encoding="utf-8")
+        cls.script_root = SCRIPT_PATH.parents[2]
 
     def test_candidate_readiness_uses_a_supported_container_network_path(self) -> None:
         start = self.script.index("wait_for_container_http() {")
@@ -89,6 +90,39 @@ class StagingDeploymentContractTests(unittest.TestCase):
         )
         self.assertIn('rm -f "$MIGRATION_ENV_FILE"', self.script)
         self.assertIn("--export-connection-env-file /migration-connection.env", self.script)
+
+    def test_migrator_only_applies_through_the_outbox_target(self) -> None:
+        migrator = self.script_root / "deployment" / "Moneval.Migrator" / "Program.cs"
+        source = migrator.read_text(encoding="utf-8")
+
+        self.assertIn(
+            'const string CreateServiceSchemasMigration = "20261006141000_create_service_schemas";',
+            source,
+        )
+        self.assertIn(
+            "StringComparer.Ordinal.Compare(migration, AddOutboxMetadataMigration) <= 0",
+            source,
+        )
+        self.assertIn(
+            "await db.Database.MigrateAsync(AddOutboxMetadataMigration);",
+            source,
+        )
+        self.assertNotIn("await db.Database.MigrateAsync();", source)
+        self.assertIn(
+            "Deferring",
+            source,
+            "Later migrations owned by other services must be left for those services.",
+        )
+
+    def test_ecr_credentials_are_removed_on_success_and_failure(self) -> None:
+        cleanup = self.script.index("cleanup_on_failure() {")
+        success_branch = self.script.index("if (( rc == 0 )); then", cleanup)
+        logout_guard = self.script.index('if [[ "$ECR_LOGIN_ACTIVE" == true', cleanup)
+
+        self.assertLess(logout_guard, success_branch)
+        self.assertIn('docker logout "$REGISTRY"', self.script[cleanup:success_branch])
+        self.assertIn("ECR_LOGIN_ACTIVE=false", self.script)
+        self.assertIn('ECR_LOGIN_ACTIVE=true', self.script)
 
     def test_docker_image_defaults_and_exposes_moneval_slot_ports(self) -> None:
         self.assertIn("ASPNETCORE_HTTP_PORTS=5015", self.dockerfile)
