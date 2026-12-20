@@ -636,8 +636,44 @@ diagnose_candidate() {
     "http://127.0.0.1:${port}${READY_PATH}" 2>&1 || true
 
   log "========== NGINX-TO-CANDIDATE RESPONSE =========="
-  docker exec "$NGINX_CONTAINER" wget -S -O /dev/null --timeout=5 \
+  docker exec "$NGINX_CONTAINER" wget -S -O - --timeout=5 \
     "http://${container}:${port}${READY_PATH}" 2>&1 || true
+}
+
+# Probe from the same Docker network namespace used by the Nginx container.
+# A 503 can be a transient dependency-health result, not a DNS/connectivity
+# failure. Retry briefly, preserve the HTTP response, and never cut over unless
+# Nginx receives a successful readiness response.
+probe_candidate_from_nginx() {
+  local container="$1"
+  local port="$2"
+  local path="$3"
+  local url="http://${container}:${port}${path}"
+  local output=""
+  local rc=0
+  local attempt
+
+  for ((attempt = 1; attempt <= 6; attempt++)); do
+    log "Nginx-to-candidate readiness attempt ${attempt}/6: ${url}"
+
+    if output="$(docker exec "$NGINX_CONTAINER" wget -S -O - --timeout=5 "$url" 2>&1)"; then
+      log "Nginx-to-candidate readiness probe passed."
+      [[ -z "$output" ]] || printf '%s\n' "$output" | tail -n 20
+      return 0
+    else
+      rc=$?
+      log "Nginx-to-candidate readiness attempt ${attempt} failed (exit ${rc})."
+      [[ -z "$output" ]] || printf '%s\n' "$output" | tail -n 40
+    fi
+
+    if (( attempt < 6 )); then
+      sleep 2
+    fi
+  done
+
+  log "Nginx-to-candidate readiness failed after 6 attempts."
+  diagnose_candidate "$container" "$port"
+  return 1
 }
 
 # ACTIVE SLOT AND TARGET SELECTION
@@ -975,22 +1011,13 @@ log "application readiness check passed"
 # NGINX-TO-CONTAINER CONNECTIVITY
 # ---------------------------------------------------------------------------
 
-log "checking Nginx connectivity to $TARGET_CONTAINER:$TARGET_PORT"
+log "checking Nginx-to-candidate readiness for $TARGET_CONTAINER:$TARGET_PORT"
 
-if ! docker exec "$NGINX_CONTAINER" wget -q -O /dev/null --timeout=5 \
-  "http://${TARGET_CONTAINER}:${TARGET_PORT}${READY_PATH}"; then
-
-  log "Nginx cannot reach the candidate container."
-
-  docker inspect "$TARGET_CONTAINER" \
-    --format '{{json .NetworkSettings.Networks}}' 2>&1 || true
-
-  docker logs --timestamps --tail 200 "$TARGET_CONTAINER" 2>&1 || true
-
-  die "Nginx cannot reach $TARGET_CONTAINER on port $TARGET_PORT"
+if ! probe_candidate_from_nginx "$TARGET_CONTAINER" "$TARGET_PORT" "$READY_PATH"; then
+  die "Nginx-side readiness probe did not return a successful response for $TARGET_CONTAINER on port $TARGET_PORT; candidate was not cut over"
 fi
 
-log "Nginx can reach the candidate container"
+log "Nginx-to-candidate readiness probe passed"
 
 # ---------------------------------------------------------------------------
 # NGINX UPSTREAM CUTOVER
