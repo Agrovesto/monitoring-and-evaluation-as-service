@@ -111,7 +111,14 @@ class StagingDeploymentContractTests(unittest.TestCase):
         self.assertIn("ConnectionStrings__DefaultConnection", source)
         self.assertIn("ConnectionStrings__MonevalConnection", source)
         self.assertIn("ValidateSharedDatabaseAsync", source)
+        self.assertIn('ExpectedSharedDatabaseName = "nomaosdb"', source)
+        self.assertIn('ExpectedMonevalDatabaseName = "moneval"', source)
         self.assertIn("await db.Database.MigrateAsync();", source)
+
+        staging_workflow = (self.script_root / ".github" / "workflows" / "staging.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Agrovesto.Backend.MonitoringEvaluation.API", staging_workflow)
         self.assertNotIn("await db.Database.MigrateAsync(AddOutboxMetadataMigration)", source)
 
     def test_legacy_database_connection_targets_the_dedicated_moneval_store(self) -> None:
