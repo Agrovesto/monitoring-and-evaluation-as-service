@@ -74,6 +74,10 @@ EDGE_HEALTH_URL="http://127.0.0.1/health"
 READY_PATH="/health/ready"
 LIVE_PATH="/health/live"
 
+# Readiness probe tuning.
+READY_ATTEMPTS="${READY_ATTEMPTS:-30}"
+READY_INTERVAL="${READY_INTERVAL:-2}"
+
 [[ $EUID -eq 0 ]] || die "run the SSM command as root"
 
 command -v docker >/dev/null 2>&1 ||
@@ -100,6 +104,24 @@ other_slot() {
     green) printf 'blue\n' ;;
     *) die "invalid active slot '$1'" ;;
   esac
+}
+
+# ---------------------------------------------------------------------------
+# LOG HELPERS
+#
+# SSM truncates StandardOutputContent, so noisy application logs can push the
+# real failure reason out of the captured output. EF Core decimal-precision
+# warnings are filtered, and only the tail is shown.
+# ---------------------------------------------------------------------------
+
+filtered_logs() {
+  local container="$1"
+  local scan="${2:-300}"
+  local show="${3:-80}"
+
+  docker logs --timestamps --tail "$scan" "$container" 2>&1 |
+    grep -v 'DecimalTypeDefaultWarning' |
+    tail -n "$show" || true
 }
 
 # ---------------------------------------------------------------------------
@@ -517,7 +539,7 @@ wait_for_container_health() {
 
     if [[ "$state" != running ]]; then
       log "$container is not running; current state: ${state:-unknown}"
-      docker logs --tail 200 "$container" 2>&1 || true
+      filtered_logs "$container" 300 100
       return 1
     fi
 
@@ -540,7 +562,7 @@ wait_for_container_health() {
           --format '{{if .State.Health}}{{range .State.Health.Log}}{{println "Exit:" .ExitCode "Output:" .Output}}{{end}}{{end}}' \
           2>&1 || true
 
-        docker logs --tail 200 "$container" 2>&1 || true
+        filtered_logs "$container" 300 100
 
         return 1
         ;;
@@ -562,7 +584,7 @@ wait_for_container_health() {
     --format '{{if .State.Health}}{{range .State.Health.Log}}{{println "Exit:" .ExitCode "Output:" .Output}}{{end}}{{end}}' \
     2>&1 || true
 
-  docker logs --tail 200 "$container" 2>&1 || true
+  filtered_logs "$container" 300 100
 
   return 1
 }
@@ -570,32 +592,47 @@ wait_for_container_health() {
 # ---------------------------------------------------------------------------
 # APPLICATION READINESS CHECK
 #
-# Probe the candidate over its own Docker loopback interface. Nginx reaches the
-# candidate by Docker DNS on nomaos_edge; host-port publication is not needed.
+# The candidate image does not necessarily ship curl (hardened/chiseled .NET
+# images do not), so probing with `docker exec <candidate> curl` can never
+# succeed. Probe from the Nginx container instead: it uses the same Docker
+# network path and Docker DNS name that real traffic will use after cutover,
+# and it already has wget.
+#
+# The last wget output is logged on every failed attempt so the real reason
+# (DNS failure, connection refused, HTTP 503, ...) is always visible.
+# ---------------------------------------------------------------------------
+
 wait_for_container_http() {
   local container="$1"
   local port="$2"
   local path="$3"
+  local url="http://${container}:${port}${path}"
   local attempt
+  local out=""
 
-  for ((attempt = 1; attempt <= 30; attempt++)); do
-    if docker exec "$container" curl \
-      --fail \
-      --silent \
-      --show-error \
-      --connect-timeout 3 \
-      --max-time 10 \
-      "http://127.0.0.1:${port}${path}" >/dev/null 2>&1; then
+  for ((attempt = 1; attempt <= READY_ATTEMPTS; attempt++)); do
+    if out="$(docker exec "$NGINX_CONTAINER" wget -S -O /dev/null -T 5 "$url" 2>&1)"; then
+      log "readiness probe passed on attempt ${attempt}/${READY_ATTEMPTS}: ${url}"
+      [[ -z "$out" ]] || printf '%s\n' "$out" | tail -n 15
       return 0
     fi
 
-    sleep 2
+    log "readiness attempt ${attempt}/${READY_ATTEMPTS} failed: $(printf '%s' "${out:-no output}" | tail -n 3 | tr '\n' ' ')"
+    sleep "$READY_INTERVAL"
   done
 
+  log "readiness probe failed after ${READY_ATTEMPTS} attempts: ${url}"
+  [[ -z "$out" ]] || printf '%s\n' "$out" | tail -n 40
   return 1
 }
 
+# ---------------------------------------------------------------------------
 # CANDIDATE DIAGNOSTICS
+#
+# Ordered so the highest-value information comes first. Application logs go
+# last and are filtered, so truncation of SSM output cannot hide the cause.
+# ---------------------------------------------------------------------------
+
 diagnose_candidate() {
   local container="$1"
   local port="$2"
@@ -605,9 +642,26 @@ diagnose_candidate() {
     --format 'Status={{.State.Status}} ExitCode={{.State.ExitCode}} Error={{.State.Error}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
     2>&1 || true
 
+  log "========== NGINX-TO-CANDIDATE LIVENESS RESPONSE =========="
+  docker exec "$NGINX_CONTAINER" wget -S -O - -T 5 \
+    "http://${container}:${port}${LIVE_PATH}" 2>&1 | tail -n 40 || true
+
+  log "========== NGINX-TO-CANDIDATE READINESS RESPONSE =========="
+  docker exec "$NGINX_CONTAINER" wget -S -O - -T 10 \
+    "http://${container}:${port}${READY_PATH}" 2>&1 | tail -n 40 || true
+
+  log "========== DOES THE CANDIDATE IMAGE SHIP CURL/WGET? =========="
+  docker exec "$container" sh -c 'command -v curl || echo "curl: not found"; command -v wget || echo "wget: not found"' 2>&1 || true
+
+  log "========== DOCKER HEALTH HISTORY =========="
+  docker inspect "$container" \
+    --format '{{if .State.Health}}{{range .State.Health.Log}}{{println "Exit:" .ExitCode "Output:" .Output}}{{end}}{{end}}' \
+    2>&1 | tail -n 10 || true
+
   log "========== CANDIDATE NETWORKS =========="
   docker inspect "$container" \
-    --format '{{json .NetworkSettings.Networks}}' 2>&1 || true
+    --format '{{range $name, $cfg := .NetworkSettings.Networks}}{{$name}}={{$cfg.IPAddress}} {{end}}' \
+    2>&1 || true
 
   log "========== CANDIDATE PORT CONFIGURATION =========="
   docker inspect "$container" \
@@ -619,63 +673,16 @@ diagnose_candidate() {
     --format '{{range .Config.Env}}{{println .}}{{end}}' 2>&1 |
     grep -E '^(ASPNETCORE_URLS|ASPNETCORE_HTTP_PORTS|HEALTHCHECK_PORT)=' || true
 
-  log "========== DOCKER HEALTH HISTORY =========="
-  docker inspect "$container" \
-    --format '{{if .State.Health}}{{range .State.Health.Log}}{{println "Exit:" .ExitCode "Output:" .Output}}{{end}}{{end}}' \
-    2>&1 || true
+  log "========== APPLICATION ERRORS (filtered) =========="
+  docker logs --timestamps --tail 500 "$container" 2>&1 |
+    grep -E '"Level":"(Error|Critical|Fatal)"|Unhandled|Exception' |
+    tail -n 30 || true
 
-  log "========== APPLICATION LOGS =========="
-  docker logs --timestamps --tail 300 "$container" 2>&1 || true
-
-  log "========== APPLICATION LIVENESS RESPONSE =========="
-  docker exec "$container" curl --silent --show-error --include --max-time 10 \
-    "http://127.0.0.1:${port}${LIVE_PATH}" 2>&1 || true
-
-  log "========== APPLICATION READINESS RESPONSE =========="
-  docker exec "$container" curl --silent --show-error --include --max-time 15 \
-    "http://127.0.0.1:${port}${READY_PATH}" 2>&1 || true
-
-  log "========== NGINX-TO-CANDIDATE RESPONSE =========="
-  docker exec "$NGINX_CONTAINER" wget -S -O - --timeout=5 \
-    "http://${container}:${port}${READY_PATH}" 2>&1 || true
+  log "========== APPLICATION LOGS (filtered, last 60 lines) =========="
+  filtered_logs "$container" 500 60
 }
 
-# Probe from the same Docker network namespace used by the Nginx container.
-# A 503 can be a transient dependency-health result, not a DNS/connectivity
-# failure. Retry briefly, preserve the HTTP response, and never cut over unless
-# Nginx receives a successful readiness response.
-probe_candidate_from_nginx() {
-  local container="$1"
-  local port="$2"
-  local path="$3"
-  local url="http://${container}:${port}${path}"
-  local output=""
-  local rc=0
-  local attempt
-
-  for ((attempt = 1; attempt <= 6; attempt++)); do
-    log "Nginx-to-candidate readiness attempt ${attempt}/6: ${url}"
-
-    if output="$(docker exec "$NGINX_CONTAINER" wget -S -O - --timeout=5 "$url" 2>&1)"; then
-      log "Nginx-to-candidate readiness probe passed."
-      [[ -z "$output" ]] || printf '%s\n' "$output" | tail -n 20
-      return 0
-    else
-      rc=$?
-      log "Nginx-to-candidate readiness attempt ${attempt} failed (exit ${rc})."
-      [[ -z "$output" ]] || printf '%s\n' "$output" | tail -n 40
-    fi
-
-    if (( attempt < 6 )); then
-      sleep 2
-    fi
-  done
-
-  log "Nginx-to-candidate readiness failed after 6 attempts."
-  diagnose_candidate "$container" "$port"
-  return 1
-}
-
+# ---------------------------------------------------------------------------
 # ACTIVE SLOT AND TARGET SELECTION
 # ---------------------------------------------------------------------------
 
@@ -891,9 +898,13 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   log "logging Docker into ECR and pulling $DEPLOY_IMAGE"
 
   aws ecr get-login-password --region "$AWS_REGION" |
-    docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+    docker login --username AWS --password-stdin "$REGISTRY" >/dev/null 2>&1
 
   docker pull "$DEPLOY_IMAGE"
+
+  # Remove the stored registry credential so it is not left in
+  # /root/.docker/config.json after the pull (also silences the warning).
+  docker logout "$REGISTRY" >/dev/null 2>&1 || true
 
   # Replace only the inactive slot.
   # The active slot keeps serving throughout candidate startup.
@@ -994,8 +1005,10 @@ if ! wait_for_container_health "$TARGET_CONTAINER"; then
 fi
 
 # ---------------------------------------------------------------------------
-# APPLICATION READINESS
-log "checking application readiness inside ${TARGET_CONTAINER}: http://127.0.0.1:${TARGET_PORT}${READY_PATH}"
+# APPLICATION READINESS (probed from Nginx, i.e. the real traffic path)
+# ---------------------------------------------------------------------------
+
+log "checking application readiness via Nginx: http://${TARGET_CONTAINER}:${TARGET_PORT}${READY_PATH}"
 
 if ! wait_for_container_http \
   "$TARGET_CONTAINER" \
@@ -1003,21 +1016,10 @@ if ! wait_for_container_http \
   "$READY_PATH"; then
 
   diagnose_candidate "$TARGET_CONTAINER" "$TARGET_PORT"
-  die "candidate readiness check failed inside $TARGET_CONTAINER on port $TARGET_PORT"
+  die "readiness check failed for $TARGET_CONTAINER on port $TARGET_PORT; candidate was not cut over"
 fi
 
-log "application readiness check passed"
-
-# NGINX-TO-CONTAINER CONNECTIVITY
-# ---------------------------------------------------------------------------
-
-log "checking Nginx-to-candidate readiness for $TARGET_CONTAINER:$TARGET_PORT"
-
-if ! probe_candidate_from_nginx "$TARGET_CONTAINER" "$TARGET_PORT" "$READY_PATH"; then
-  die "Nginx-side readiness probe did not return a successful response for $TARGET_CONTAINER on port $TARGET_PORT; candidate was not cut over"
-fi
-
-log "Nginx-to-candidate readiness probe passed"
+log "application readiness check passed (Nginx-to-candidate path verified)"
 
 # ---------------------------------------------------------------------------
 # NGINX UPSTREAM CUTOVER
@@ -1044,18 +1046,19 @@ write_active_slot "$TARGET"
 log "checking the Nginx edge endpoint"
 
 edge_ok=false
+edge_out=""
 
 for attempt in 1 2 3 4 5 6; do
 
-  if docker exec "$NGINX_CONTAINER" wget -q -O /dev/null --timeout=5 \
+  if edge_out="$(docker exec "$NGINX_CONTAINER" wget -S -q -O /dev/null -T 5 \
     --header="Host: $EDGE_HEALTH_HOST" \
-    "$EDGE_HEALTH_URL"; then
+    "$EDGE_HEALTH_URL" 2>&1)"; then
 
     edge_ok=true
     break
   fi
 
-  log "edge health check attempt $attempt failed"
+  log "edge health check attempt $attempt failed: $(printf '%s' "${edge_out:-no output}" | tail -n 2 | tr '\n' ' ')"
   sleep 2
 done
 
