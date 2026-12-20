@@ -117,6 +117,7 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
         "Jwt:Issuer",
         "Jwt:Audience",
         "ConnectionStrings:DefaultConnection",
+        "ConnectionStrings:MonevalConnection",
         "Outbox:TopicArn",
     )
     missing = []
@@ -145,22 +146,33 @@ def validate_required_configuration(secret_data: dict, values: dict[str, str]) -
             "JWT configuration key Jwt:Key must contain at least 32 UTF-8 bytes for HS256."
         )
 
-def write_migration_connection_env(path: Path, connection_string: str) -> None:
-    """Write only the SQL connection string to a private, pre-created file."""
-    if not connection_string.strip():
-        raise VaultPreflightError("The staging SQL connection string is empty.")
+def write_migration_connection_env(
+    path: Path,
+    shared_connection_string: str,
+    moneval_connection_string: str,
+) -> None:
+    """Write both database connections to a private, pre-created migration env file."""
+    connections = (
+        ("ConnectionStrings__DefaultConnection", shared_connection_string),
+        ("ConnectionStrings__MonevalConnection", moneval_connection_string),
+    )
 
-    if any(character in connection_string for character in ("\x00", "\n", "\r")):
-        raise VaultPreflightError(
-            "The staging SQL connection string contains an unsupported newline or NUL."
-        )
+    for name, connection_string in connections:
+        if not connection_string.strip():
+            raise VaultPreflightError(f"{name} is empty.")
+
+        if any(character in connection_string for character in ("\x00", "\n", "\r")):
+            raise VaultPreflightError(
+                f"{name} contains an unsupported newline or NUL."
+            )
 
     try:
         flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(path, flags)
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as target:
-            target.write(f"ConnectionStrings__DefaultConnection={connection_string}\n")
+            for name, connection_string in connections:
+                target.write(f"{name}={connection_string}\n")
     except OSError as exc:
         raise VaultPreflightError(
             "Unable to write the protected migration connection environment file."
@@ -245,15 +257,29 @@ def preflight_vault(
     validate_required_configuration(secret_data, values)
 
     if export_connection_env_file is not None:
-        connection_string = (
+        shared_connection_string = (
             _runtime_value(values, "ConnectionStrings:DefaultConnection")
             or _secret_value(secret_data, "ConnectionStrings:DefaultConnection")
         )
-        if not isinstance(connection_string, str) or not connection_string.strip():
+        moneval_connection_string = (
+            _runtime_value(values, "ConnectionStrings:MonevalConnection")
+            or _secret_value(secret_data, "ConnectionStrings:MonevalConnection")
+        )
+
+        if not isinstance(shared_connection_string, str) or not shared_connection_string.strip():
             raise VaultPreflightError(
-                "ConnectionStrings:DefaultConnection is unavailable for the migration runner."
+                "ConnectionStrings:DefaultConnection is unavailable for shared identity and business access."
             )
-        write_migration_connection_env(export_connection_env_file, connection_string)
+        if not isinstance(moneval_connection_string, str) or not moneval_connection_string.strip():
+            raise VaultPreflightError(
+                "ConnectionStrings:MonevalConnection is unavailable for the dedicated Moneval database."
+            )
+
+        write_migration_connection_env(
+            export_connection_env_file,
+            shared_connection_string,
+            moneval_connection_string,
+        )
 
 
 def main() -> int:
