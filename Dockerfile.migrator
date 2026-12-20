@@ -1,0 +1,28 @@
+# Dedicated EF migration artifact. This image is independent of the Moneval API image.
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS build
+
+WORKDIR /src
+COPY global.json ./
+COPY Shared/ ./Shared/
+COPY deployment/Moneval.Migrator/ ./deployment/Moneval.Migrator/
+
+RUN dotnet restore deployment/Moneval.Migrator/Moneval.Migrator.csproj
+
+RUN dotnet publish deployment/Moneval.Migrator/Moneval.Migrator.csproj \
+    --configuration Release \
+    --runtime linux-x64 \
+    --self-contained true \
+    --output /out \
+    /p:UseAppHost=true \
+    /p:DebugType=None \
+    /p:DebugSymbols=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble AS runtime
+
+WORKDIR /app
+COPY --from=build /out/ ./
+
+ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
+USER $APP_UID
+
+ENTRYPOINT ["/app/Moneval.Migrator"]
