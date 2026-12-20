@@ -9,6 +9,8 @@ internal static class Program
         "20261220100000_moneval_existing_m_and_e_baseline";
     private const string MoveAndOutboxMigration =
         "20261220101000_move_moneval_m_and_e_and_create_outbox";
+    private const string ExpectedSharedDatabaseName = "nomaosdb";
+    private const string ExpectedMonevalDatabaseName = "moneval";
 
     private static readonly string[] ExpectedMonevalMigrations =
     [
@@ -89,6 +91,25 @@ internal static class Program
             }
 
             var monevalDatabaseName = await ReadDatabaseNameAsync(db);
+
+            if (!string.Equals(
+                    sharedDatabaseName,
+                    ExpectedSharedDatabaseName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"ConnectionStrings__DefaultConnection must resolve to the staging shared database '{ExpectedSharedDatabaseName}', not '{sharedDatabaseName}'.");
+            }
+
+            if (!string.Equals(
+                    monevalDatabaseName,
+                    ExpectedMonevalDatabaseName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"ConnectionStrings__MonevalConnection must resolve to the dedicated staging database '{ExpectedMonevalDatabaseName}', not '{monevalDatabaseName}'.");
+            }
+
             if (string.Equals(sharedDatabaseName, monevalDatabaseName, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(
