@@ -1,19 +1,19 @@
 using System.Data;
 using Agrovesto.Backend.Infrastructure.DB;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 internal static class Program
 {
-    private const string CreateOutboxMigration = "20260601140935_added outbox message";
-    private const string CreateServiceSchemasMigration = "20261006141000_create_service_schemas";
-    private const string AddOutboxMetadataMigration =
-        "20261006142000_move_monitoring_evaluation_and_add_outbox_metadata";
+    private const string BaselineMigration =
+        "20261220100000_moneval_existing_m_and_e_baseline";
+    private const string MoveAndOutboxMigration =
+        "20261220101000_move_moneval_m_and_e_and_create_outbox";
 
-    private static readonly HashSet<string> AllowedPendingMigrations =
+    private static readonly string[] ExpectedMonevalMigrations =
     [
-        CreateOutboxMigration,
-        CreateServiceSchemasMigration,
-        AddOutboxMetadataMigration
+        BaselineMigration,
+        MoveAndOutboxMigration
     ];
 
     private static readonly string[] MonitoringEvaluationTables =
@@ -28,18 +28,29 @@ internal static class Program
         "MandEChartDefinitions"
     ];
 
-    private static readonly string[] BaseOutboxColumns =
+    private static readonly string[] RequiredSharedTables =
+    [
+        "AspNetUsers",
+        "AspNetRoles",
+        "AspNetUserRoles",
+        "RevokedTokens",
+        "Businesses",
+        "BusinessWorkers",
+        "UserBusinesses",
+        "Organizations",
+        "UserOrganizations",
+        "Farmers",
+        "Farms"
+    ];
+
+    private static readonly string[] RequiredOutboxColumns =
     [
         "Id",
         "EventType",
         "Payload",
         "CreatedOn",
         "ProcessedOn",
-        "IsProcessed"
-    ];
-
-    private static readonly string[] MetadataOutboxColumns =
-    [
+        "IsProcessed",
         "Attempts",
         "LastError",
         "Source"
@@ -47,26 +58,34 @@ internal static class Program
 
     private static async Task<int> Main()
     {
-        string? connectionString = null;
+        var sharedConnectionString =
+            Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection");
+        var monevalConnectionString =
+            Environment.GetEnvironmentVariable("ConnectionStrings__MonevalConnection");
 
         try
         {
-            connectionString =
-                Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection");
-
-            if (string.IsNullOrWhiteSpace(connectionString))
+            if (string.IsNullOrWhiteSpace(sharedConnectionString))
             {
                 throw new InvalidOperationException(
-                    "ConnectionStrings__DefaultConnection was not supplied to the migration container.");
+                    "ConnectionStrings__DefaultConnection was not supplied. It must target the shared Nomaos database.");
             }
 
-            var options = new DbContextOptionsBuilder<DataContext>()
+            if (string.IsNullOrWhiteSpace(monevalConnectionString))
+            {
+                throw new InvalidOperationException(
+                    "ConnectionStrings__MonevalConnection was not supplied. It must target the dedicated Moneval database.");
+            }
+
+            Console.WriteLine("Checking the shared Nomaos database required by identity and tenant authorization.");
+            var sharedDatabaseName = await ValidateSharedDatabaseAsync(sharedConnectionString);
+
+            var options = new DbContextOptionsBuilder<MonevalDataContext>()
                 .UseSqlServer(
-                    connectionString,
+                    monevalConnectionString,
                     sql =>
                     {
-                        sql.MigrationsAssembly("Agrovesto.Backend.API");
-                        sql.UseNetTopologySuite();
+                        sql.MigrationsAssembly("Agrovesto.Backend.MonitoringEvaluation.API");
                         sql.EnableRetryOnFailure(
                             maxRetryCount: 5,
                             maxRetryDelay: TimeSpan.FromSeconds(10),
@@ -75,192 +94,147 @@ internal static class Program
                     })
                 .Options;
 
-            await using var db = new DataContext(options);
+            await using var db = new MonevalDataContext(options);
 
-            Console.WriteLine("Checking SQL Server connectivity.");
+            Console.WriteLine("Checking the dedicated Moneval SQL Server database.");
             if (!await db.Database.CanConnectAsync())
             {
-                throw new InvalidOperationException("The migration container cannot connect to the configured SQL Server database.");
+                throw new InvalidOperationException(
+                    "The migrator cannot connect to ConnectionStrings__MonevalConnection.");
             }
 
-            var tableLocations = await ReadTableLocationsAsync(db);
-            if (!tableLocations.Contains("dbo.__EFMigrationsHistory"))
+            var monevalDatabaseName = await ReadDatabaseNameAsync(db);
+            if (string.Equals(sharedDatabaseName, monevalDatabaseName, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(
-                    "dbo.__EFMigrationsHistory is missing; automatic migration was blocked for manual database review.");
+                    "The shared and Moneval connection strings resolve to the same database. " +
+                    "DefaultConnection must target the shared Nomaos database; MonevalConnection must target the dedicated Moneval database.");
+            }
+
+            Console.WriteLine($"Shared dependency database: {sharedDatabaseName}");
+            Console.WriteLine($"Dedicated Moneval database: {monevalDatabaseName}");
+
+            var discoveredMigrations = (await db.Database.GetMigrationsAsync()).ToArray();
+            if (!discoveredMigrations.SequenceEqual(ExpectedMonevalMigrations, StringComparer.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "Unexpected migrations were discovered for MonevalDataContext. " +
+                    "The Moneval migration assembly must contain only its guarded baseline and dedicated schema migration.");
             }
 
             var applied = (await db.Database.GetAppliedMigrationsAsync())
                 .ToHashSet(StringComparer.Ordinal);
-            var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
 
-            Console.WriteLine($"Applied EF migration count: {applied.Count}");
-            Console.WriteLine($"Pending EF migration count: {pending.Length}");
+            var unexpectedApplied = applied
+                .Where(migration => !ExpectedMonevalMigrations.Contains(migration, StringComparer.Ordinal))
+                .ToArray();
+
+            if (unexpectedApplied.Length > 0)
+            {
+                throw new InvalidOperationException(
+                    "The dedicated Moneval history contains unexpected migration IDs: " +
+                    string.Join(", ", unexpectedApplied));
+            }
+
+            Console.WriteLine($"Applied Moneval migration count: {applied.Count}");
+            var pending = ExpectedMonevalMigrations
+                .Where(migration => !applied.Contains(migration))
+                .ToArray();
+
+            foreach (var migration in pending)
+            {
+                Console.WriteLine($"Pending Moneval migration: {migration}");
+            }
+
+            var currentLocations = await ReadTableLocationsAsync(db);
+
+            if (!applied.Contains(BaselineMigration))
+            {
+                foreach (var table in MonitoringEvaluationTables)
+                {
+                    if (!currentLocations.Contains($"dbo.{table}") ||
+                        currentLocations.Contains($"monitoring_evaluation.{table}"))
+                    {
+                        throw new InvalidOperationException(
+                            $"Moneval baseline blocked: expected dbo.{table} to exist and the monitoring_evaluation copy not to exist. No schema changes were applied.");
+                    }
+                }
+
+                if (currentLocations.Contains("dbo.OutboxMessages"))
+                {
+                    throw new InvalidOperationException(
+                        "Moneval baseline blocked: dbo.OutboxMessages already exists without Moneval migration history. Manual reconciliation is required.");
+                }
+            }
 
             if (pending.Length > 0)
             {
-                foreach (var migration in pending)
-                {
-                    Console.WriteLine($"Pending: {migration}");
-                }
-            }
-
-            // Only migrate through the Outbox metadata migration. Later shared-context
-            // migrations move tables owned by other services and must be left to those
-            // services' own deployment process.
-            var pendingThroughOutboxTarget = pending
-                .Where(migration =>
-                    StringComparer.Ordinal.Compare(migration, AddOutboxMetadataMigration) <= 0)
-                .ToArray();
-
-            var deferredForOtherServices = pending
-                .Where(migration =>
-                    StringComparer.Ordinal.Compare(migration, AddOutboxMetadataMigration) > 0)
-                .ToArray();
-
-            if (deferredForOtherServices.Length > 0)
-            {
-                Console.WriteLine(
-                    $"Deferring {deferredForOtherServices.Length} later shared-context migration(s) to their owning services.");
-                foreach (var migration in deferredForOtherServices)
-                {
-                    Console.WriteLine($"Deferred: {migration}");
-                }
-            }
-
-            var unrelated = pendingThroughOutboxTarget
-                .Where(migration => !AllowedPendingMigrations.Contains(migration))
-                .ToArray();
-
-            if (unrelated.Length > 0)
-            {
-                Console.Error.WriteLine(
-                    "Migration blocked: an unapproved migration before the Outbox target is pending. No schema changes were applied.");
-                foreach (var migration in unrelated)
-                {
-                    Console.Error.WriteLine($"Blocked pending migration: {migration}");
-                }
-
-                return 20;
-            }
-
-            if (applied.Contains(AddOutboxMetadataMigration) &&
-                pendingThroughOutboxTarget.Length > 0)
-            {
-                throw new InvalidOperationException(
-                    "EF history is inconsistent: an earlier migration is pending even though the Outbox target migration is recorded.");
-            }
-
-            if (applied.Contains(AddOutboxMetadataMigration) &&
-                !applied.Contains(CreateOutboxMigration))
-            {
-                throw new InvalidOperationException(
-                    "EF history is inconsistent: the Outbox metadata migration is recorded without the Outbox creation migration.");
-            }
-
-            var outboxExists = tableLocations.Contains("dbo.OutboxMessages");
-
-            if (pending.Contains(CreateOutboxMigration, StringComparer.Ordinal) && outboxExists)
-            {
-                throw new InvalidOperationException(
-                    "dbo.OutboxMessages exists but its EF creation migration is not recorded. Manual schema reconciliation is required; the migration was not run.");
-            }
-
-            if (applied.Contains(CreateOutboxMigration) && !outboxExists)
-            {
-                throw new InvalidOperationException(
-                    "EF history records the Outbox creation migration, but dbo.OutboxMessages is missing.");
-            }
-
-            if (pending.Contains(AddOutboxMetadataMigration, StringComparer.Ordinal))
-            {
-                if (!applied.Contains(CreateOutboxMigration) &&
-                    !pending.Contains(CreateOutboxMigration, StringComparer.Ordinal))
-                {
-                    throw new InvalidOperationException(
-                        "The Outbox metadata migration is pending without its prerequisite creation migration.");
-                }
-
-                if (applied.Contains(CreateOutboxMigration))
-                {
-                    var columns = await ReadOutboxColumnsAsync(db);
-                    RequireColumns(columns, BaseOutboxColumns, "base Outbox schema");
-
-                    var alreadyAdded = MetadataOutboxColumns
-                        .Where(columns.Contains)
-                        .ToArray();
-
-                    if (alreadyAdded.Length > 0)
-                    {
-                        throw new InvalidOperationException(
-                            "Outbox metadata columns already exist but the metadata migration is not recorded: " +
-                            string.Join(", ", alreadyAdded));
-                    }
-                }
-
-                foreach (var table in MonitoringEvaluationTables)
-                {
-                    if (!tableLocations.Contains($"dbo.{table}") ||
-                        tableLocations.Contains($"monitoring_evaluation.{table}"))
-                    {
-                        throw new InvalidOperationException(
-                            $"Cannot safely apply the M&E schema migration: expected dbo.{table} to exist and monitoring_evaluation.{table} not to exist.");
-                    }
-                }
-            }
-
-            if (applied.Contains(AddOutboxMetadataMigration))
-            {
-                await VerifyOutboxSchemaAsync(db, tableLocations);
-            }
-
-            if (pendingThroughOutboxTarget.Length == 0)
-            {
-                Console.WriteLine("No pending migrations through the Outbox target. Validating the live schema.");
+                Console.WriteLine("Applying only the two Moneval-owned migrations.");
+                await db.Database.MigrateAsync();
             }
             else
             {
-                Console.WriteLine(
-                    $"Applying only the pending migrations through {AddOutboxMetadataMigration}.");
-                await db.Database.MigrateAsync(AddOutboxMetadataMigration);
+                Console.WriteLine("Moneval migrations are already applied; validating the live schema.");
             }
 
             var appliedAfter = (await db.Database.GetAppliedMigrationsAsync())
                 .ToHashSet(StringComparer.Ordinal);
 
-            if (!appliedAfter.Contains(CreateOutboxMigration) ||
-                !appliedAfter.Contains(CreateServiceSchemasMigration) ||
-                !appliedAfter.Contains(AddOutboxMetadataMigration))
+            if (!ExpectedMonevalMigrations.All(appliedAfter.Contains))
             {
                 throw new InvalidOperationException(
-                    "The expected Outbox migration IDs are not both recorded after migration.");
+                    "Moneval EF history does not contain both the baseline and dedicated schema migration after migration.");
             }
 
             var finalLocations = await ReadTableLocationsAsync(db);
-            await VerifyOutboxSchemaAsync(db, finalLocations);
-
             foreach (var table in MonitoringEvaluationTables)
             {
-                if (!finalLocations.Contains($"monitoring_evaluation.{table}"))
+                if (!finalLocations.Contains($"monitoring_evaluation.{table}") ||
+                    finalLocations.Contains($"dbo.{table}"))
                 {
                     throw new InvalidOperationException(
-                        $"Post-migration verification failed: monitoring_evaluation.{table} is missing.");
+                        $"Post-migration verification failed for monitoring_evaluation.{table}.");
                 }
             }
 
+            if (!finalLocations.Contains("dbo.OutboxMessages"))
+            {
+                throw new InvalidOperationException(
+                    "Post-migration verification failed: dbo.OutboxMessages is missing from the dedicated Moneval database.");
+            }
+
+            var outboxColumns = await ReadOutboxColumnsAsync(db);
+            RequireValues(outboxColumns, RequiredOutboxColumns, "Moneval Outbox schema");
+
+            var indexes = await ReadOutboxIndexesAsync(db);
+            if (!indexes.Contains("IX_OutboxMessages_Source_IsProcessed_CreatedOn"))
+            {
+                throw new InvalidOperationException(
+                    "Post-migration verification failed: IX_OutboxMessages_Source_IsProcessed_CreatedOn is missing.");
+            }
+
             Console.WriteLine(
-                "Outbox table, metadata columns, index, M&E table schema, schema prerequisite, and EF history verified.");
-            Console.WriteLine("Database migration step completed successfully.");
+                "Moneval baseline, eight M&E tables, preserved schema placement, outbox columns and outbox index verified.");
+            Console.WriteLine("Dedicated Moneval database migration completed successfully.");
             return 0;
         }
         catch (Exception exception)
         {
             var detail = exception.Message;
-            if (!string.IsNullOrEmpty(connectionString))
+
+            if (!string.IsNullOrWhiteSpace(sharedConnectionString))
             {
                 detail = detail.Replace(
-                    connectionString,
-                    "[redacted connection string]",
+                    sharedConnectionString,
+                    "[redacted shared connection string]",
+                    StringComparison.Ordinal);
+            }
+
+            if (!string.IsNullOrWhiteSpace(monevalConnectionString))
+            {
+                detail = detail.Replace(
+                    monevalConnectionString,
+                    "[redacted Moneval connection string]",
                     StringComparison.Ordinal);
             }
 
@@ -270,33 +244,118 @@ internal static class Program
         }
     }
 
-    private static async Task<HashSet<string>> ReadTableLocationsAsync(DataContext db)
+    private static async Task<string> ValidateSharedDatabaseAsync(string connectionString)
     {
-        const string sql = """
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 30;
+        command.CommandText = """
+            SELECT DB_NAME();
+
+            SELECT expected.Name
+            FROM (VALUES
+                (N'AspNetUsers'),
+                (N'AspNetRoles'),
+                (N'AspNetUserRoles'),
+                (N'RevokedTokens'),
+                (N'Businesses'),
+                (N'BusinessWorkers'),
+                (N'UserBusinesses'),
+                (N'Organizations'),
+                (N'UserOrganizations'),
+                (N'Farmers'),
+                (N'Farms')
+            ) AS expected(Name)
+            WHERE OBJECT_ID(QUOTENAME(N'dbo') + N'.' + QUOTENAME(expected.Name), N'U') IS NULL
+            ORDER BY expected.Name;
+            """;
+
+        string? databaseName = null;
+        var missingTables = new List<string>();
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (await reader.ReadAsync())
+        {
+            databaseName = reader.GetString(0);
+        }
+
+        if (await reader.NextResultAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                missingTables.Add(reader.GetString(0));
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(databaseName))
+        {
+            throw new InvalidOperationException(
+                "Could not identify the shared database configured by ConnectionStrings__DefaultConnection.");
+        }
+
+        if (missingTables.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "The shared database is missing tables required by Moneval identity/business authorization: " +
+                string.Join(", ", missingTables));
+        }
+
+        return databaseName;
+    }
+
+    private static async Task<string> ReadDatabaseNameAsync(MonevalDataContext db)
+    {
+        var connection = db.Database.GetDbConnection();
+        var openedHere = connection.State != ConnectionState.Open;
+
+        if (openedHere)
+        {
+            await db.Database.OpenConnectionAsync();
+        }
+
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT DB_NAME();";
+            var value = await command.ExecuteScalarAsync();
+            return value?.ToString() ?? throw new InvalidOperationException(
+                "Could not identify the dedicated Moneval database.");
+        }
+        finally
+        {
+            if (openedHere)
+            {
+                await db.Database.CloseConnectionAsync();
+            }
+        }
+    }
+
+    private static Task<HashSet<string>> ReadTableLocationsAsync(MonevalDataContext db) =>
+        QueryStringSetAsync(
+            db,
+            """
             SELECT s.name + N'.' + t.name
             FROM sys.tables AS t
             INNER JOIN sys.schemas AS s ON s.schema_id = t.schema_id;
-            """;
+            """);
 
-        return await QueryStringSetAsync(db, sql);
-    }
-
-    private static async Task<HashSet<string>> ReadOutboxColumnsAsync(DataContext db)
-    {
-        const string sql = """
+    private static Task<HashSet<string>> ReadOutboxColumnsAsync(MonevalDataContext db) =>
+        QueryStringSetAsync(
+            db,
+            """
             SELECT c.name
             FROM sys.columns AS c
             INNER JOIN sys.tables AS t ON t.object_id = c.object_id
             INNER JOIN sys.schemas AS s ON s.schema_id = t.schema_id
             WHERE s.name = N'dbo' AND t.name = N'OutboxMessages';
-            """;
+            """);
 
-        return await QueryStringSetAsync(db, sql);
-    }
-
-    private static async Task<HashSet<string>> ReadOutboxIndexesAsync(DataContext db)
-    {
-        const string sql = """
+    private static Task<HashSet<string>> ReadOutboxIndexesAsync(MonevalDataContext db) =>
+        QueryStringSetAsync(
+            db,
+            """
             SELECT i.name
             FROM sys.indexes AS i
             INNER JOIN sys.tables AS t ON t.object_id = i.object_id
@@ -304,13 +363,10 @@ internal static class Program
             WHERE s.name = N'dbo'
               AND t.name = N'OutboxMessages'
               AND i.name IS NOT NULL;
-            """;
-
-        return await QueryStringSetAsync(db, sql);
-    }
+            """);
 
     private static async Task<HashSet<string>> QueryStringSetAsync(
-        DataContext db,
+        MonevalDataContext db,
         string sql)
     {
         var connection = db.Database.GetDbConnection();
@@ -349,37 +405,16 @@ internal static class Program
         }
     }
 
-    private static async Task VerifyOutboxSchemaAsync(
-        DataContext db,
-        HashSet<string> tableLocations)
-    {
-        if (!tableLocations.Contains("dbo.OutboxMessages"))
-        {
-            throw new InvalidOperationException("Post-migration verification failed: dbo.OutboxMessages is missing.");
-        }
-
-        var columns = await ReadOutboxColumnsAsync(db);
-        RequireColumns(columns, BaseOutboxColumns, "Outbox schema");
-        RequireColumns(columns, MetadataOutboxColumns, "Outbox metadata schema");
-
-        var indexes = await ReadOutboxIndexesAsync(db);
-        if (!indexes.Contains("IX_OutboxMessages_Source_IsProcessed_CreatedOn"))
-        {
-            throw new InvalidOperationException(
-                "Post-migration verification failed: IX_OutboxMessages_Source_IsProcessed_CreatedOn is missing.");
-        }
-    }
-
-    private static void RequireColumns(
+    private static void RequireValues(
         HashSet<string> actual,
         IEnumerable<string> required,
         string schemaDescription)
     {
-        var missing = required.Where(column => !actual.Contains(column)).ToArray();
+        var missing = required.Where(value => !actual.Contains(value)).ToArray();
         if (missing.Length > 0)
         {
             throw new InvalidOperationException(
-                $"The {schemaDescription} is incomplete. Missing columns: {string.Join(", ", missing)}.");
+                $"The {schemaDescription} is incomplete. Missing: {string.Join(", ", missing)}.");
         }
     }
 }
