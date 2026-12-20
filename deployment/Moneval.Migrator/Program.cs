@@ -264,6 +264,7 @@ internal static class Program
             FROM (VALUES
                 (N'AspNetUsers'),
                 (N'AspNetRoles'),
+                (N'AspNetRoleClaims'),
                 (N'AspNetUserClaims'),
                 (N'AspNetUserLogins'),
                 (N'AspNetUserRoles'),
