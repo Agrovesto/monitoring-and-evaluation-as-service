@@ -46,6 +46,10 @@ APP_ENV_SOURCE=""
 # the current deployment environment file.
 if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   : "${AWS_REGION:?AWS_REGION is required for deploy mode}"
+  : "${MIGRATOR_IMAGE:?MIGRATOR_IMAGE is required for deploy mode}"
+
+  [[ "$MIGRATOR_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] ||
+    die "MIGRATOR_IMAGE must use an immutable sha256 digest"
 
   if [[ -r "$APP_ENV_FILE" ]]; then
     APP_ENV_SOURCE="$APP_ENV_FILE"
@@ -57,6 +61,8 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
 fi
 
 RUNTIME_ENV_FILE=""
+MIGRATION_ENV_FILE=""
+MIGRATOR_IMAGE="${MIGRATOR_IMAGE:-}"
 
 ACTIVE_SLOT_FILE="$NOMAOS_STATE_DIR/state/$APP_NAME.active-slot"
 
@@ -717,6 +723,7 @@ cleanup_on_failure() {
 
   if (( rc == 0 )); then
     [[ -z "$RUNTIME_ENV_FILE" ]] || rm -f "$RUNTIME_ENV_FILE"
+    [[ -z "$MIGRATION_ENV_FILE" ]] || rm -f "$MIGRATION_ENV_FILE"
     [[ -z "$UPSTREAM_BACKUP" ]] || rm -f "$UPSTREAM_BACKUP"
     return 0
   fi
@@ -750,6 +757,7 @@ cleanup_on_failure() {
 
   [[ -z "$UPSTREAM_BACKUP" ]] || rm -f "$UPSTREAM_BACKUP"
   [[ -z "$RUNTIME_ENV_FILE" ]] || rm -f "$RUNTIME_ENV_FILE"
+  [[ -z "$MIGRATION_ENV_FILE" ]] || rm -f "$MIGRATION_ENV_FILE"
 
   exit "$rc"
 }
@@ -817,7 +825,12 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   [[ -r "$SCRIPT_DIR/staging-vault-preflight.py" ]] ||
     die "Vault preflight script is missing: $SCRIPT_DIR/staging-vault-preflight.py"
 
-  log "checking Vault AppRole authentication and staging KV read access through Docker network nomaos_data"
+  MIGRATION_ENV_FILE="$(
+    mktemp "$NOMAOS_STATE_DIR/env/.${APP_NAME}.migration.XXXXXX"
+  )"
+  chmod 600 "$MIGRATION_ENV_FILE"
+
+  log "checking Vault AppRole access and exporting the SQL connection for the isolated migrator"
   if ! docker run --rm \
     --network nomaos_data \
     --read-only \
@@ -827,20 +840,18 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     --pids-limit 64 \
     --memory 128m \
     --mount "type=bind,src=$RUNTIME_ENV_FILE,dst=/runtime.env,readonly" \
+    --mount "type=bind,src=$MIGRATION_ENV_FILE,dst=/migration-connection.env" \
     --mount "type=bind,src=$SCRIPT_DIR/staging-vault-preflight.py,dst=/staging-vault-preflight.py,readonly" \
     "$VAULT_PREFLIGHT_IMAGE" \
-    python /staging-vault-preflight.py --env-file /runtime.env; then
-    die "Vault AppRole preflight failed inside Docker network nomaos_data"
+    python /staging-vault-preflight.py \
+      --env-file /runtime.env \
+      --export-connection-env-file /migration-connection.env; then
+    die "Vault AppRole preflight or protected SQL connection export failed"
   fi
 
-  # The application uses:
-  # builder.Configuration.GetConnectionString("DefaultConnection")
-  #
-  # Therefore, the canonical .NET environment key is:
-  # ConnectionStrings__DefaultConnection
-  #
-  # Legacy DB_CONNECTION_STRING is normalized above.
-  require_nonempty_env "ConnectionStrings__DefaultConnection"
+  if ! awk -F= '$1 == "ConnectionStrings__DefaultConnection" && substr($0, index($0, "=") + 1) ~ /[^[:space:]]/ { found=1 } END { exit(found ? 0 : 1) }' "$MIGRATION_ENV_FILE"; then
+    die "Vault preflight did not produce the protected SQL connection environment file"
+  fi
 
   # Redis may be sourced from Vault or runtime environment configuration.
   if ! env_has_nonempty_key "Redis__ConnectionString" &&
@@ -852,12 +863,32 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
 
   REGISTRY="${DEPLOY_IMAGE%%/*}"
 
-  log "logging Docker into ECR and pulling $DEPLOY_IMAGE"
+  [[ "${MIGRATOR_IMAGE%@sha256:*}" == "${DEPLOY_IMAGE%@sha256:*}" ]] ||
+    die "DEPLOY_IMAGE and MIGRATOR_IMAGE must use the same ECR repository"
+
+  log "logging Docker into ECR and pulling the API and migration artifacts"
 
   aws ecr get-login-password --region "$AWS_REGION" |
     docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
 
   docker pull "$DEPLOY_IMAGE"
+  docker pull "$MIGRATOR_IMAGE"
+  docker logout "$REGISTRY" >/dev/null 2>&1 || true
+
+  log "running the dedicated Moneval database migration artifact before candidate startup"
+  docker run --rm \
+    --network nomaos_data \
+    --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --pids-limit 128 \
+    --memory 512m \
+    --cpus 1 \
+    --env-file "$MIGRATION_ENV_FILE" \
+    "$MIGRATOR_IMAGE"
+
+  log "database migration artifact completed; proceeding to candidate creation"
 
   # Replace only the inactive slot.
   # The active slot keeps serving throughout candidate startup.
