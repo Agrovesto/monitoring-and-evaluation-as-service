@@ -5,12 +5,14 @@ using Microsoft.EntityFrameworkCore;
 internal static class Program
 {
     private const string CreateOutboxMigration = "20260601140935_added outbox message";
+    private const string CreateServiceSchemasMigration = "20261006141000_create_service_schemas";
     private const string AddOutboxMetadataMigration =
         "20261006142000_move_monitoring_evaluation_and_add_outbox_metadata";
 
     private static readonly HashSet<string> AllowedPendingMigrations =
     [
         CreateOutboxMigration,
+        CreateServiceSchemasMigration,
         AddOutboxMetadataMigration
     ];
 
@@ -103,20 +105,50 @@ internal static class Program
                 }
             }
 
-            var unrelated = pending
+            // Only migrate through the Outbox metadata migration. Later shared-context
+            // migrations move tables owned by other services and must be left to those
+            // services' own deployment process.
+            var pendingThroughOutboxTarget = pending
+                .Where(migration =>
+                    StringComparer.Ordinal.Compare(migration, AddOutboxMetadataMigration) <= 0)
+                .ToArray();
+
+            var deferredForOtherServices = pending
+                .Where(migration =>
+                    StringComparer.Ordinal.Compare(migration, AddOutboxMetadataMigration) > 0)
+                .ToArray();
+
+            if (deferredForOtherServices.Length > 0)
+            {
+                Console.WriteLine(
+                    $"Deferring {deferredForOtherServices.Length} later shared-context migration(s) to their owning services.");
+                foreach (var migration in deferredForOtherServices)
+                {
+                    Console.WriteLine($"Deferred: {migration}");
+                }
+            }
+
+            var unrelated = pendingThroughOutboxTarget
                 .Where(migration => !AllowedPendingMigrations.Contains(migration))
                 .ToArray();
 
             if (unrelated.Length > 0)
             {
                 Console.Error.WriteLine(
-                    "Migration blocked: unrelated EF migrations are pending. No schema changes were applied.");
+                    "Migration blocked: an unapproved migration before the Outbox target is pending. No schema changes were applied.");
                 foreach (var migration in unrelated)
                 {
                     Console.Error.WriteLine($"Blocked pending migration: {migration}");
                 }
 
                 return 20;
+            }
+
+            if (applied.Contains(AddOutboxMetadataMigration) &&
+                pendingThroughOutboxTarget.Length > 0)
+            {
+                throw new InvalidOperationException(
+                    "EF history is inconsistent: an earlier migration is pending even though the Outbox target migration is recorded.");
             }
 
             if (applied.Contains(AddOutboxMetadataMigration) &&
@@ -182,20 +214,22 @@ internal static class Program
                 await VerifyOutboxSchemaAsync(db, tableLocations);
             }
 
-            if (pending.Length == 0)
+            if (pendingThroughOutboxTarget.Length == 0)
             {
-                Console.WriteLine("No pending Outbox migrations. Validating the live schema.");
+                Console.WriteLine("No pending migrations through the Outbox target. Validating the live schema.");
             }
             else
             {
-                Console.WriteLine("Applying the allow-listed Outbox migrations.");
-                await db.Database.MigrateAsync();
+                Console.WriteLine(
+                    $"Applying only the pending migrations through {AddOutboxMetadataMigration}.");
+                await db.Database.MigrateAsync(AddOutboxMetadataMigration);
             }
 
             var appliedAfter = (await db.Database.GetAppliedMigrationsAsync())
                 .ToHashSet(StringComparer.Ordinal);
 
             if (!appliedAfter.Contains(CreateOutboxMigration) ||
+                !appliedAfter.Contains(CreateServiceSchemasMigration) ||
                 !appliedAfter.Contains(AddOutboxMetadataMigration))
             {
                 throw new InvalidOperationException(
@@ -214,7 +248,8 @@ internal static class Program
                 }
             }
 
-            Console.WriteLine("Outbox table, metadata columns, index, M&E table schema, and EF history verified.");
+            Console.WriteLine(
+                "Outbox table, metadata columns, index, M&E table schema, schema prerequisite, and EF history verified.");
             Console.WriteLine("Database migration step completed successfully.");
             return 0;
         }
