@@ -42,6 +42,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts
+            Agrovesto.Backend.MonitoringEvaluation.API
             Dockerfile.migrator
             global.json
             Shared
