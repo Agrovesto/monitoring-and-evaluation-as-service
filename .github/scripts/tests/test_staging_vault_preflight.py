@@ -121,6 +121,73 @@ class VaultPreflightTests(unittest.TestCase):
         self.assertEqual("GET", requests[1].get_method())
         self.assertEqual("test-token", requests[1].get_header("X-vault-token"))
 
+    def test_preflight_exports_vault_connection_string_to_private_file(self):
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+        }
+        connection_string = "Server=sql.example;Database=moneval;User Id=app;Password=unit-test;"
+        responses = [
+            FakeResponse({"auth": {"client_token": "test-token"}}),
+            FakeResponse({"data": {"data": {
+                "Jwt": {
+                    "Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes",
+                    "Issuer": "issuer",
+                    "Audience": "audience",
+                },
+                "ConnectionStrings": {"DefaultConnection": connection_string},
+                "Outbox": {"TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval"},
+            }}}),
+        ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "migration.env"
+            target.touch(mode=0o600)
+            vault.preflight_vault(
+                values,
+                opener=lambda request, timeout: responses.pop(0),
+                export_connection_env_file=target,
+            )
+            self.assertEqual(
+                f"ConnectionStrings__DefaultConnection={connection_string}\\n",
+                target.read_text(encoding="utf-8"),
+            )
+            self.assertEqual(0o600, target.stat().st_mode & 0o777)
+
+    def test_runtime_connection_string_overrides_vault_during_export(self):
+        values = {
+            "VAULT_ADDR": "https://vault.example",
+            "VAULT_ROLE_ID": base64.b64encode(b"role").decode("ascii"),
+            "VAULT_SECRET_ID": base64.b64encode(b"secret").decode("ascii"),
+            "Vault__MountPoint": "kv",
+            "Vault__SecretPath": "moneval/staging/appsettings",
+            "ConnectionStrings__DefaultConnection": "Server=runtime-sql;Database=moneval;",
+            "Jwt__Key": "unit-test-only-hs256-signing-key-with-more-than-32-bytes",
+            "Jwt__Issuer": "issuer",
+            "Jwt__Audience": "audience",
+            "Outbox__TopicArn": "arn:aws:sns:eu-west-1:123456789012:moneval",
+        }
+        responses = [
+            FakeResponse({"auth": {"client_token": "test-token"}}),
+            FakeResponse({"data": {"data": {}}}),
+        ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "migration.env"
+            target.touch(mode=0o600)
+            vault.preflight_vault(
+                values,
+                opener=lambda request, timeout: responses.pop(0),
+                export_connection_env_file=target,
+            )
+            self.assertIn(
+                "ConnectionStrings__DefaultConnection=Server=runtime-sql;Database=moneval;",
+                target.read_text(encoding="utf-8"),
+            )
+
     def test_preflight_rejects_kv_secret_without_jwt_key(self):
         role_id = "moneval-staging-role"
         secret_id = "moneval-staging-secret"
