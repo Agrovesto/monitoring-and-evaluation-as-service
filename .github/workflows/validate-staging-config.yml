@@ -82,7 +82,11 @@ jobs:
           grep -Fq 'VAULT_PREFLIGHT_IMAGE="${VAULT_PREFLIGHT_IMAGE:-python:3.12-slim}"' .github/scripts/staging-deploy.sh
           grep -Fq -- '--network nomaos_data' .github/scripts/staging-deploy.sh
           grep -Fq -- '--mount "type=bind,src=$RUNTIME_ENV_FILE,dst=/runtime.env,readonly"' .github/scripts/staging-deploy.sh
-          grep -Fq -- 'python /staging-vault-preflight.py --env-file /runtime.env' .github/scripts/staging-deploy.sh
+          grep -Fq 'python /staging-vault-preflight.py' .github/scripts/staging-deploy.sh
+          grep -Fq -- '--export-connection-env-file /migration-connection.env' .github/scripts/staging-deploy.sh
+          grep -Fq 'MIGRATOR_IMAGE' .github/scripts/staging-deploy.sh
+          grep -Fq 'MIGRATOR_IMAGE:' .github/workflows/staging.yml
+          grep -Fq 'Dockerfile.migrator' .github/workflows/staging.yml
           grep -Fq 'VaultAppRoleCredentialDecoder.DecodeBase64' Agrovesto.Backend.MonitoringEvaluation.API/Configuration/VaultConfigurationExtensions.cs
           grep -Fq '[Authorize]' Shared/Agrovesto.Backend.API/Controllers/V2/Public/MandEController.cs
           grep -Fq '[AllowAnonymous]' Agrovesto.Backend.MonitoringEvaluation.API/Controllers/V2/Public/MandEHealthController.cs
