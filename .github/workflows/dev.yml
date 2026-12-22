@@ -518,13 +518,14 @@ jobs:
 
       - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
 
-      - name: Build, tag, and push image
+      - name: Build image locally; publish only after the scan gate
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
           context: .
           file: Dockerfile
           platforms: linux/amd64
-          push: true
+          push: false
+          load: true
           tags: |
             ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short_sha }}
             ${{ steps.meta.outputs.image }}:dev-latest
@@ -547,9 +548,17 @@ jobs:
         with:
           image-ref: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short_sha }}
           scanners: vuln
+          ignore-unfixed: true
           format: table
-          exit-code: "0"
+          exit-code: "1"
           severity: "HIGH,CRITICAL"
+
+      - name: Publish scan-gated API image to dev ECR
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short_sha }}"
+          docker push "${{ steps.meta.outputs.image }}:dev-latest"
 
       - name: Summary
         run: |
