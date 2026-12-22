@@ -51,7 +51,7 @@ jobs:
   # =========================================================================
   secret-and-fs-scan:
     name: 🔒 Secret & Filesystem Scan
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -80,7 +80,7 @@ jobs:
   # =========================================================================
   iac-scan:
     name: 🧱 Checkov IaC Scan
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -98,7 +98,7 @@ jobs:
   # =========================================================================
   dependency-check:
     name: 📦 Dependency Check
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -202,6 +202,7 @@ jobs:
   # =========================================================================
   sonarqube-sast:
     name: 🧪 Tests + Coverage (Sonar on dev push)
+    needs: dependency-check
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     # PRs keep build/tests/coverage gates; Community Build has no PR decoration; the PR merge commit is analysed as the project main-branch revision so the quality gate can block promotion.
@@ -254,8 +255,14 @@ jobs:
 
       # SonarScanner for .NET must wrap the MSBuild invocation so its analyzers
       # and build metadata are captured. Keep begin before build and end after tests.
+      - name: Validate SonarQube configuration
+        run: |
+          set -euo pipefail
+          : "${SONAR_HOST_URL:?Set SONAR_HOST_URL in the dev environment}"
+          : "${SONAR_TOKEN:?Set SONAR_TOKEN in the dev environment}"
+          : "${SONAR_PROJECT:?Set SONAR_PROJECT in the dev environment}"
+
       - name: SonarQube begin
-        if: ${{ env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
         shell: bash
         run: |
           VERSION="$(dotnet msbuild Shared/Agrovesto.Backend.API/Agrovesto.Backend.API.csproj \
@@ -294,17 +301,13 @@ jobs:
           echo "OpenCover report generated: $COVERAGE_REPORT"
 
       - name: SonarQube end
-        if: ${{ always() && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' && steps.tests.outcome != 'skipped' }}
+        if: ${{ always() && steps.tests.outcome != 'skipped' }}
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
 
-      - name: Check Sonar Quality Gate (temporarily non-blocking)
+      - name: Check Sonar Quality Gate
         id: check_quality_gate
-        if: ${{ env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
         uses: sonarsource/sonarqube-quality-gate-action@cf038b0e0cdecfa9e56c198bbb7d21d751d62c3b # v1.2.0
         timeout-minutes: 5
-        # Temporary release exception: retain Sonar analysis and report the gate,
-        # but do not block image publication/deployment solely on the gate result.
-        # Re-enable blocking after the staging deployment is verified.
         with:
           scanMetadataReportFile: .sonarqube/out/.sonar/report-task.txt
         env:
