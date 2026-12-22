@@ -4,7 +4,7 @@ name: Dev - Scan, Test, Build & Push
 # same blocking validation gates before release promotion.
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, staging]
   push:
     branches: [dev]
     paths-ignore:
@@ -204,7 +204,7 @@ jobs:
     name: 🧪 Tests + Coverage (Sonar on dev push)
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
-    # PRs keep build/tests/coverage gates; SonarQube Community Build analysis is run on dev push/manual dispatch.
+    # PRs keep build/tests/coverage gates; Community Build has no PR decoration; the PR merge commit is analysed as the project main-branch revision so the quality gate can block promotion.
     environment: dev
     timeout-minutes: 30
     env:
@@ -232,7 +232,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
 
       - uses: actions/setup-java@v4
-        if: github.event_name != 'pull_request'
+        if: always()
         with:
           distribution: zulu
           java-version: '17'
@@ -244,7 +244,7 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Install SonarScanner
-        if: github.event_name != 'pull_request'
+        if: always()
         run: |
           dotnet tool install --global dotnet-sonarscanner
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
@@ -255,7 +255,7 @@ jobs:
       # SonarScanner for .NET must wrap the MSBuild invocation so its analyzers
       # and build metadata are captured. Keep begin before build and end after tests.
       - name: SonarQube begin
-        if: ${{ github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
+        if: ${{ env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
         shell: bash
         run: |
           VERSION="$(dotnet msbuild Shared/Agrovesto.Backend.API/Agrovesto.Backend.API.csproj \
@@ -294,15 +294,14 @@ jobs:
           echo "OpenCover report generated: $COVERAGE_REPORT"
 
       - name: SonarQube end
-        if: ${{ always() && github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' && steps.tests.outcome != 'skipped' }}
+        if: ${{ always() && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' && steps.tests.outcome != 'skipped' }}
         run: dotnet sonarscanner end /d:sonar.token="${SONAR_TOKEN}"
 
       - name: Check Sonar Quality Gate (temporarily non-blocking)
         id: check_quality_gate
-        if: ${{ github.event_name != 'pull_request' && env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
+        if: ${{ env.SONAR_HOST_URL != '' && env.SONAR_TOKEN != '' && env.SONAR_PROJECT != '' }}
         uses: sonarsource/sonarqube-quality-gate-action@cf038b0e0cdecfa9e56c198bbb7d21d751d62c3b # v1.2.0
         timeout-minutes: 5
-        continue-on-error: true
         # Temporary release exception: retain Sonar analysis and report the gate,
         # but do not block image publication/deployment solely on the gate result.
         # Re-enable blocking after the staging deployment is verified.
@@ -565,3 +564,26 @@ jobs:
             echo "| Version | \`${{ steps.meta.outputs.version }}\` |"
             echo "| Built at | ${{ steps.meta.outputs.built_at }} |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  notify-slack:
+    name: Optional Slack notification
+    if: always()
+    needs: [secret-and-fs-scan, iac-scan, dependency-check, sonarqube-sast, validate-image, build-and-push]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify the dev channel when configured
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          PIPELINE_NEEDS: ${{ toJSON(needs) }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          if jq -e 'to_entries | any(.value.result == "failure" or .value.result == "cancelled")' <<< "$PIPELINE_NEEDS" >/dev/null; then
+            state="FAILED"
+          else
+            state="SUCCEEDED"
+          fi
+          payload="$(jq -n --arg text "DEV pipeline ${state}: ${GITHUB_REPOSITORY} (${GITHUB_REF_NAME}) — ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" '{text:$text}')"
+          curl --fail --silent --show-error --max-time 10 -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK_URL" || echo "::warning::Slack notification failed; this does not affect the pipeline."
