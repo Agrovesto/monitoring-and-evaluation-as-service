@@ -237,3 +237,26 @@ jobs:
             echo "| Image | ${IMAGE_URI:-not-built} |"
             echo "| Task definition | ${TASK_DEFINITION_ARN:-not-registered} |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  notify-slack-prod:
+    name: Optional production Slack notification
+    if: always()
+    needs: [test, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify the prod channel when configured
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PROD }}
+          PIPELINE_NEEDS: ${{ toJSON(needs) }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          if jq -e 'to_entries | any(.value.result == "failure" or .value.result == "cancelled")' <<< "$PIPELINE_NEEDS" >/dev/null; then
+            state="FAILED"
+          else
+            state="SUCCEEDED"
+          fi
+          payload="$(jq -n --arg text "PRODUCTION pipeline ${state}: ${GITHUB_REPOSITORY} (${GITHUB_SHA::12}) — ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" '{text:$text}')"
+          curl --fail --silent --show-error --max-time 10 -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK_URL" || echo "::warning::Slack notification failed; this does not affect the deployment."
