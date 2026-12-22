@@ -321,11 +321,13 @@ jobs:
     if: always()
     needs: [release]
     runs-on: ubuntu-latest
+    environment: staging
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:
       - name: Notify the dev channel when configured
-        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        if: env.SLACK_WEBHOOK_URL != ''
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           PIPELINE_NEEDS: ${{ toJSON(needs) }}
         continue-on-error: true
         shell: bash
