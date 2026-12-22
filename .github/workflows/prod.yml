@@ -243,11 +243,13 @@ jobs:
     if: always()
     needs: [test, deploy]
     runs-on: ubuntu-latest
+    environment: prod
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PROD }}
     steps:
       - name: Notify the prod channel when configured
-        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        if: env.SLACK_WEBHOOK_URL != ''
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PROD }}
           PIPELINE_NEEDS: ${{ toJSON(needs) }}
         continue-on-error: true
         shell: bash
