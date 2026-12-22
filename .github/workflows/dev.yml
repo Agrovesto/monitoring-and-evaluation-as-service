@@ -7,15 +7,6 @@ on:
     branches: [dev, staging]
   push:
     branches: [dev]
-    paths-ignore:
-      - ".github/scripts/staging-*"
-      - ".github/scripts/tests/test_staging_*"
-      - ".github/workflows/staging.yml"
-      - ".github/workflows/staging-deploy-contract.yml"
-      - ".github/workflows/validate-staging-config.yml"
-      - ".github/workflows/dev.yml"
-      - "Dockerfile.migrator"
-      - "deployment/Moneval.Migrator/**"
 
   workflow_dispatch:
 
@@ -198,10 +189,10 @@ jobs:
         # the gate has to be able to fail the job to mean anything.
 
   # =========================================================================
-  # PR: Tests + Coverage; SonarQube quality gate runs on dev push/manual run
+  # PR and dev push: tests, coverage and blocking SonarQube quality gate
   # =========================================================================
   sonarqube-sast:
-    name: 🧪 Tests + Coverage (Sonar on dev push)
+    name: 🧪 Tests + Coverage + SonarQube gate
     needs: dependency-check
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
