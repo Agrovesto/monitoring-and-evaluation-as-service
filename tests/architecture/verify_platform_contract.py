@@ -88,26 +88,25 @@ if dev_workflow.is_file():
     require("dotnet test" in dev, "Dev workflow must run the service test suite")
     require("coverage" in dev.lower(), "Dev workflow must collect and gate code coverage")
     step_blocks = re.findall(
-        r"(?ms)^      - name: ([^\n]+)\n(.*?)(?=^      - name: |\Z)",
+        r"(?ms)^      - name: ([^\\n]+)\\n(.*?)(?=^      - name: |\\Z)",
         dev,
     )
     non_blocking_steps = [
         name.strip()
         for name, body in step_blocks
-        if re.search(r"(?m)^        continue-on-error:\s*true\s*$", body)
+        if re.search(r"(?m)^        continue-on-error:\\s*true\\s*$", body)
     ]
-    allowed_non_blocking_step = "Check Sonar Quality Gate (temporarily non-blocking)"
     require(
-        non_blocking_steps == [allowed_non_blocking_step],
-        "Only the temporary SonarQube Quality Gate step may be non-blocking",
+        not non_blocking_steps,
+        "Dev validation and notification steps must not use continue-on-error; optional Slack delivery must handle errors inline",
     )
-    sonar_gate = next(
-        (body for name, body in step_blocks if name.strip() == allowed_non_blocking_step),
-        "",
-    )
+    sonar_gate_steps = [
+        body for name, body in step_blocks if "Sonar Quality Gate" in name
+    ]
+    require(bool(sonar_gate_steps), "Dev workflow must include the SonarQube quality gate")
     require(
-        "github.event_name != 'pull_request'" in sonar_gate,
-        "The temporary SonarQube exception must not apply to pull-request validation",
+        all("github.event_name != 'pull_request'" not in body for body in sonar_gate_steps),
+        "SonarQube quality gate must run for pull-request validation",
     )
 
 if errors:
