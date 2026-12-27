@@ -7,6 +7,15 @@ on:
     branches: [dev, staging]
   push:
     branches: [dev]
+    paths-ignore:
+      - ".github/scripts/staging-*"
+      - ".github/scripts/tests/test_staging_*"
+      - ".github/workflows/staging.yml"
+      - ".github/workflows/staging-deploy-contract.yml"
+      - ".github/workflows/validate-staging-config.yml"
+      - ".github/workflows/dev.yml"
+      - "Dockerfile.migrator"
+      - "deployment/Moneval.Migrator/**"
 
   workflow_dispatch:
 

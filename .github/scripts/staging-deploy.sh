@@ -919,11 +919,13 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
   log "logging Docker into ECR and pulling the API and migration artifacts"
 
   aws ecr get-login-password --region "$AWS_REGION" |
-    docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+    docker login --username AWS --password-stdin "$REGISTRY" >/dev/null 2>&1
   ECR_LOGIN_ACTIVE=true
 
   docker pull "$DEPLOY_IMAGE"
   docker pull "$MIGRATOR_IMAGE"
+  # Remove the stored registry credential so it is not left in
+  # /root/.docker/config.json after the pull (also silences the warning).
   docker logout "$REGISTRY" >/dev/null 2>&1 || true
   ECR_LOGIN_ACTIVE=false
 
@@ -941,10 +943,6 @@ if [[ "$DEPLOY_MODE" == "deploy" ]]; then
     "$MIGRATOR_IMAGE"
 
   log "database migration artifact completed; proceeding to candidate creation"
-
-  # Remove the stored registry credential so it is not left in
-  # /root/.docker/config.json after the pull (also silences the warning).
-  docker logout "$REGISTRY" >/dev/null 2>&1 || true
 
   # Replace only the inactive slot.
   # The active slot keeps serving throughout candidate startup.
